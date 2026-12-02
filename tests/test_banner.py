@@ -2,7 +2,9 @@
 
 import re
 from io import StringIO
+from typing import cast
 
+from rich.cells import cell_len
 from rich.console import Console
 
 from sysupdate import banner
@@ -34,9 +36,18 @@ def make_console(width: int = 100, terminal: bool = False) -> Console:
     )
 
 
+def raw_output(console: Console) -> str:
+    """Raw console output, including ANSI escape sequences.
+
+    Returns:
+        Everything written to the StringIO the console was built with.
+    """
+    return cast("StringIO", console.file).getvalue()
+
+
 def console_text(console: Console) -> str:
     """Console output with ANSI escape sequences stripped."""
-    return ANSI_PATTERN.sub("", console.file.getvalue())
+    return ANSI_PATTERN.sub("", raw_output(console))
 
 
 class TestLogoArt:
@@ -54,6 +65,13 @@ class TestLogoArt:
 
     def test_block_logo_fits_80_columns(self):
         assert len(BLOCK_LOGO[0]) + 2 * banner.MARGIN <= 80
+
+    def test_block_logo_cells_are_single_width(self):
+        for line in BLOCK_LOGO:
+            assert cell_len(line) == len(line)
+
+    def test_figlet_logo_narrower_than_block_logo(self):
+        assert len(FIGLET_LOGO[0]) < len(BLOCK_LOGO[0])
 
 
 class TestGradientMath:
@@ -96,11 +114,14 @@ class TestBuildFrame:
 
     def test_unrevealed_frame_is_darker_than_final(self):
         rows = banner_rows(BLOCK_LOGO, "2.1.0", use_ascii=False)
+
         def first_glyph_color(frame):
             for span in frame.spans:
                 if span.style and "#" in str(span.style):
                     return str(span.style)
-            raise AssertionError("no colored span found")
+            msg = "no colored span found"
+            raise AssertionError(msg)
+
         dark = first_glyph_color(build_frame(rows, sweep=-100.0))
         final = first_glyph_color(build_frame(rows))
         assert dark != final
@@ -160,7 +181,7 @@ class TestShowBanner:
     def test_animate_false_skips_live_on_terminal(self):
         console = make_console(terminal=True)
         show_banner(console, "2.1.0", dry_run=False, use_ascii=False, animate=False)
-        raw = console.file.getvalue()
+        raw = raw_output(console)
         # No Live cursor-hide control sequence: static path was used
         assert "?25l" not in raw
         assert "v2.1.0" in console_text(console)
@@ -181,11 +202,11 @@ class TestSheenSweepLine:
         console = make_console()
         segments = [("✓ ", (74, 222, 128), "bold"), ("done", (226, 232, 240), "")]
         sheen_sweep_line(console, segments, indent=3)
-        raw = console.file.getvalue()
+        raw = raw_output(console)
         assert "✓ done" in ANSI_PATTERN.sub("", raw)
         assert "?25l" not in raw
 
     def test_animate_false_never_uses_live(self):
         console = make_console(terminal=True)
         sheen_sweep_line(console, [("hi", (255, 255, 255), "")], animate=False)
-        assert "?25l" not in console.file.getvalue()
+        assert "?25l" not in raw_output(console)

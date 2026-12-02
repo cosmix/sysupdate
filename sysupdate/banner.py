@@ -63,35 +63,44 @@ MARGIN = 2
 # Box-drawing strokes that form the block logo's shadow/outline
 SHADOW_CHARS = frozenset("╔╗╚╝║═")
 
-# "sysupdate" in ANSI Shadow, for wide Unicode-capable terminals
+# "SYSUPDATE" in slanted bold quadrant blocks, for wide Unicode-capable terminals
 BLOCK_LOGO = [
-    "███████╗██╗   ██╗███████╗██╗   ██╗██████╗ ██████╗  █████╗ ████████╗███████╗",
-    "██╔════╝╚██╗ ██╔╝██╔════╝██║   ██║██╔══██╗██╔══██╗██╔══██╗╚══██╔══╝██╔════╝",
-    "███████╗ ╚████╔╝ ███████╗██║   ██║██████╔╝██║  ██║███████║   ██║   █████╗  ",
-    "╚════██║  ╚██╔╝  ╚════██║██║   ██║██╔═══╝ ██║  ██║██╔══██║   ██║   ██╔══╝  ",
-    "███████║   ██║   ███████║╚██████╔╝██║     ██████╔╝██║  ██║   ██║   ███████╗",
-    "╚══════╝   ╚═╝   ╚══════╝ ╚═════╝ ╚═╝     ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚══════╝",
+    "   ▟████▙ ▐█▌  ▐█▌ ▟████▙  ██   ██ ▐█████▖  █████▖    ▟█▙  ▐██████▌ ███████",
+    "  ██   ▀▀ ▝█▙ ▟█▘ ██   ▀▀ ▐█▌  ▐█▌ ██  ▝█▙ ▐█▌  ▜█▖  █▌▐█    ▐█▌   ▐█▌     ",
+    " ▝█▙▄▄▄▖   ▜██▛  ▝█▙▄▄▄▖  ██   ██ ▐█▙▄▄█▛  ██   ██  █▛ ▜█    ██    ██▄▄▄▖  ",
+    "  ▀▀▀▀█▙   ▐█▌    ▀▀▀▀█▙ ▐█▌  ▐█▌ ██▀▀▀▘  ▐█▌  ▐█▌ ██████   ▐█▌   ▐█▛▀▀▀   ",
+    "▗▄▖  ▐█▌   ██   ▗▄▖  ▐█▌ ██   ██ ▐█▌      ██  ▗█▛ ██   ██   ██    ██       ",
+    "▝█████▘   ▐█▌   ▝█████▘  ▜████▛  ██      ▐████▛  ▐█▌  ▐█▌  ▐█▌   ▐██████▌  ",
 ]
 
-# Compact pure-ASCII fallback for narrow or non-Unicode terminals
+# Compact slanted pure-ASCII fallback for narrow or non-Unicode terminals
 FIGLET_LOGO = [
-    "                               _       _       ",
-    " ___ _   _ ___ _   _ _ __   __| | __ _| |_ ___ ",
-    "/ __| | | / __| | | | '_ \\ / _` |/ _` | __/ _ \\",
-    "\\__ \\ |_| \\__ \\ |_| | |_) | (_| | (_| | ||  __/",
-    "|___/\\__, |___/\\__,_| .__/ \\__,_|\\__,_|\\__\\___|",
-    "     |___/          |_|                        ",
+    r"   ____ __  __ ____   __  __ ____   ____   ___   _____ ____",
+    r"  / __/ \ \/ // __/  / / / // __ \ / __ \ /   | /_  _// __/",
+    r"  \__ \  \  / \__ \ / / / // /_/ // / / // /| |  / / / _/  ",
+    r" ___/ /  / / ___/ // /_/ // ____// /_/ // ___ | / / / /__  ",
+    r"/____/  /_/ /____/ \____//_/    /_____//_/  |_|/_/ /____/  ",
 ]
 
 
 def hex_to_rgb(value: str) -> RGB:
-    """Parse a '#rrggbb' color string into an RGB tuple."""
+    """Parse a '#rrggbb' color string into an RGB tuple.
+
+    Returns:
+        Tuple of (red, green, blue) channel values in 0-255.
+
+    """
     v = value.lstrip("#")
     return (int(v[0:2], 16), int(v[2:4], 16), int(v[4:6], 16))
 
 
 def blend_rgb(c1: RGB, c2: RGB, t: float) -> RGB:
-    """Linearly interpolate between two RGB colors (t clamped to [0, 1])."""
+    """Linearly interpolate between two RGB colors (t clamped to [0, 1]).
+
+    Returns:
+        Blended RGB tuple with each channel rounded to an integer.
+
+    """
     t = min(max(t, 0.0), 1.0)
     return (
         round(c1[0] + (c2[0] - c1[0]) * t),
@@ -101,12 +110,22 @@ def blend_rgb(c1: RGB, c2: RGB, t: float) -> RGB:
 
 
 def scale_rgb(color: RGB, luma: float) -> RGB:
-    """Scale a color toward black by a luminance factor."""
+    """Scale a color toward black by a luminance factor.
+
+    Returns:
+        RGB tuple with each channel multiplied by luma and rounded.
+
+    """
     return (round(color[0] * luma), round(color[1] * luma), round(color[2] * luma))
 
 
 def gradient_rgb(t: float) -> RGB:
-    """Sample the banner gradient at position t in [0, 1]."""
+    """Sample the banner gradient at position t in [0, 1].
+
+    Returns:
+        RGB color interpolated from the gradient stops at position t.
+
+    """
     t = min(max(t, 0.0), 1.0)
     segments = len(GRADIENT_STOPS) - 1
     x = t * segments
@@ -115,19 +134,34 @@ def gradient_rgb(t: float) -> RGB:
 
 
 def _smoothstep(t: float) -> float:
-    """Hermite ease between 0 and 1 (t clamped to [0, 1])."""
+    """Hermite ease between 0 and 1 (t clamped to [0, 1]).
+
+    Returns:
+        Eased value in [0, 1].
+
+    """
     t = min(max(t, 0.0), 1.0)
     return t * t * (3.0 - 2.0 * t)
 
 
 def sheen_intensity(delta: float) -> float:
-    """Gaussian falloff of the sheen band at signed distance delta."""
+    """Gaussian falloff of the sheen band at signed distance delta.
+
+    Returns:
+        Sheen strength in (0, 1], equal to 1 at the band center.
+
+    """
     x = delta / SHEEN_SIGMA
     return math.exp(-x * x)
 
 
 def _char_class(char: str, kind: str) -> str | None:
-    """Classify a banner character: solid glyph, shadow stroke, or text."""
+    """Classify a banner character: solid glyph, shadow stroke, or text.
+
+    Returns:
+        "solid", "shadow" or "text" for the character, None for a space.
+
+    """
     if char == " ":
         return None
     if kind == "footer":
@@ -142,6 +176,10 @@ def _cell_rgb(cls: str, diag: float, max_diag: float, sweep: float | None) -> RG
     the color depends on where the sheen band (at diagonal position
     sweep) is relative to the cell: dark before it arrives, white-hot
     at the band, full gradient after it has passed.
+
+    Returns:
+        RGB color for the cell.
+
     """
     base = gradient_rgb(diag / max_diag if max_diag else 0.0)
     if cls == "shadow":
@@ -158,8 +196,14 @@ def _cell_rgb(cls: str, diag: float, max_diag: float, sweep: float | None) -> RG
     return blend_rgb(revealed, SHEEN_RGB, sheen_intensity(delta) * strength)
 
 
-def _footer_text(version: str, width: int, use_ascii: bool) -> str:
-    """Build the hairline rule with the version centered inside it."""
+def _footer_text(version: str, width: int, *, use_ascii: bool) -> str:
+    """Build the hairline rule with the version centered inside it.
+
+    Returns:
+        Rule of the given width around the version label, or the bare label
+        when the width is too small to hold it.
+
+    """
     rule = "-" if use_ascii else "─"
     label = f" v{version} "
     if len(label) >= width:
@@ -169,18 +213,28 @@ def _footer_text(version: str, width: int, use_ascii: bool) -> str:
 
 
 def banner_rows(
-    logo: list[str], version: str, use_ascii: bool
+    logo: list[str], version: str, *, use_ascii: bool
 ) -> list[tuple[str, str]]:
-    """Assemble (text, kind) rows: logo art, a gap, then the footer rule."""
+    """Assemble (text, kind) rows: logo art, a gap, then the footer rule.
+
+    Returns:
+        List of (text, kind) tuples, one per banner row.
+
+    """
     width = max(len(line) for line in logo)
     rows: list[tuple[str, str]] = [(line, "logo") for line in logo]
     rows.append(("", "logo"))
-    rows.append((_footer_text(version, width, use_ascii), "footer"))
+    rows.append((_footer_text(version, width, use_ascii=use_ascii), "footer"))
     return rows
 
 
 def build_frame(rows: list[tuple[str, str]], sweep: float | None = None) -> Text:
-    """Render one frame of the banner as styled Rich Text."""
+    """Render one frame of the banner as styled Rich Text.
+
+    Returns:
+        Styled Rich Text for the frame.
+
+    """
     width = max(len(text) for text, _ in rows)
     max_diag = (width - 1) + (len(rows) - 1) * ROW_SLANT
     frame = Text(no_wrap=True)
@@ -201,8 +255,13 @@ def build_frame(rows: list[tuple[str, str]], sweep: float | None = None) -> Text
     return frame
 
 
-def gradient_rule(width: int, use_ascii: bool, indent: int = 3) -> Text:
-    """A dimmed gradient hairline, used as a section rule in the summary."""
+def gradient_rule(width: int, *, use_ascii: bool, indent: int = 3) -> Text:
+    """Build a dimmed gradient hairline, used as a section rule in the summary.
+
+    Returns:
+        Rich Text rule of the given width, indented by indent spaces.
+
+    """
     char = "-" if use_ascii else "─"
     rule = Text(" " * indent, no_wrap=True)
     span = max(width - 1, 1)
@@ -212,8 +271,14 @@ def gradient_rule(width: int, use_ascii: bool, indent: int = 3) -> Text:
     return rule
 
 
-def _select_logo(console_width: int, use_ascii: bool) -> list[str]:
-    """Pick the block wordmark when it fits, the ASCII figlet otherwise."""
+def _select_logo(console_width: int, *, use_ascii: bool) -> list[str]:
+    """Pick the block wordmark when it fits, the ASCII figlet otherwise.
+
+    Returns:
+        BLOCK_LOGO when it fits the console and Unicode is allowed, otherwise
+        FIGLET_LOGO.
+
+    """
     if use_ascii or console_width < len(BLOCK_LOGO[0]) + MARGIN + 1:
         return FIGLET_LOGO
     return BLOCK_LOGO
@@ -244,7 +309,12 @@ LINE_SHEEN_SIGMA = 3.0
 def _sweep_line_frame(
     segments: list[Segment], indent: int, sweep: float | None
 ) -> Text:
-    """Render one frame of a sheen sweep across a single styled line."""
+    """Render one frame of a sheen sweep across a single styled line.
+
+    Returns:
+        Styled Rich Text for the frame.
+
+    """
     line = Text(" " * indent, no_wrap=True)
     pos = 0
     for text, base, extra in segments:
@@ -263,6 +333,7 @@ def sheen_sweep_line(
     console: Console,
     segments: list[Segment],
     indent: int = 3,
+    *,
     animate: bool = True,
     duration: float = 0.55,
 ) -> None:
@@ -287,6 +358,7 @@ def sheen_sweep_line(
 def show_banner(
     console: Console,
     version: str,
+    *,
     dry_run: bool,
     use_ascii: bool,
     animate: bool = True,
@@ -299,9 +371,10 @@ def show_banner(
         dry_run: Whether dry-run mode is active.
         use_ascii: Whether to use ASCII fallback characters.
         animate: Whether animation is allowed (still requires a terminal).
+
     """
-    logo = _select_logo(console.width, use_ascii)
-    rows = banner_rows(logo, version, use_ascii)
+    logo = _select_logo(console.width, use_ascii=use_ascii)
+    rows = banner_rows(logo, version, use_ascii=use_ascii)
     console.print()
     if animate and console.is_terminal:
         _animate(console, rows)
@@ -311,6 +384,7 @@ def show_banner(
         dash = "--" if use_ascii else "—"
         console.print()
         console.print(
-            f"   [bold {WARNING_STYLE}]DRY RUN[/] [dim]{dash} no changes will be made[/]"
+            f"   [bold {WARNING_STYLE}]DRY RUN[/]"
+            f" [dim]{dash} no changes will be made[/]"
         )
     console.print()
