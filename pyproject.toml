@@ -54,3 +54,39 @@ dev = [
 
 [tool.hatch.build.targets.wheel]
 packages = ["sysupdate"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 88
+
+[tool.ruff.lint]
+select = ["ALL"]
+# DOC (pydoclint) rules are preview-only; enable them without other preview rules.
+preview = true
+explicit-preview-rules = true
+extend-select = ["DOC201", "DOC202", "DOC402", "DOC403", "DOC501", "DOC502"]
+ignore = [
+    "COM812", # conflicts with the formatter
+    "D105",   # docstrings on magic methods add nothing
+    "D107",   # __init__ is documented on the class
+    "S603",   # running package managers via argv lists is the tool's purpose
+    "S607",   # package managers are resolved from PATH by design
+    "TRY003", # one-off exception messages do not warrant custom classes
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",    # pytest asserts
+    "ANN",     # test functions and fixtures need no annotations
+    "D",       # test names document themselves
+    "DOC",     # likewise for fixtures and helpers
+    "SLF001",  # tests inspect private state
+    "PLR2004", # literal expectations are the point of a test
+    "ARG",     # mock signatures must match the patched callables
+    "FBT",     # mocks are called with positional booleans
+    "S108",    # fake /tmp paths in fixtures are never touched
+    "PLC0415", # imports inside tests isolate patched modules
+]
