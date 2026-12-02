@@ -5,7 +5,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from sysupdate.updaters.apt import AptUpdater
-from sysupdate.updaters.base import Package, UpdatePhase, UpdateProgress, UpdateResult
+from sysupdate.updaters.base import (
+    Package,
+    PackageStatus,
+    UpdatePhase,
+    UpdateProgress,
+    UpdateResult,
+)
 from sysupdate.updaters.flatpak import FlatpakUpdater
 from sysupdate.updaters.pacman import PacmanUpdater
 from sysupdate.updaters.snap import SnapUpdater
@@ -60,9 +66,9 @@ class TestUpdateResult:
         result = UpdateResult(
             success=True,
             packages=[
-                Package(name="pkg1", status="complete"),
-                Package(name="pkg2", status="complete"),
-                Package(name="pkg3", status="pending"),
+                Package(name="pkg1", status=PackageStatus.COMPLETE),
+                Package(name="pkg2", status=PackageStatus.COMPLETE),
+                Package(name="pkg3", status=PackageStatus.PENDING),
             ],
         )
         assert result.success is True
@@ -79,7 +85,6 @@ class TestAptUpdater:
         """Create an AptUpdater instance."""
         return AptUpdater()
 
-
     async def test_check_available_true(self, updater):
         """Test check_available when apt exists."""
         with patch("asyncio.create_subprocess_exec") as mock_exec:
@@ -91,20 +96,17 @@ class TestAptUpdater:
             result = await updater.check_available()
             assert result is True
 
-
     async def test_check_available_false(self, updater):
         """Test check_available when apt doesn't exist."""
         with patch("sysupdate.updaters.apt.command_on_path", return_value=False):
             result = await updater.check_available()
             assert result is False
 
-
     async def test_check_available_exception(self, updater):
         """Test check_available handles exceptions."""
         with patch("sysupdate.updaters.apt.command_on_path", return_value=False):
             result = await updater.check_available()
             assert result is False
-
 
     async def test_check_updates(self, updater):
         """Test check_updates returns package list."""
@@ -131,10 +133,11 @@ openssl/jammy-updates 3.0.13-0ubuntu1 amd64 [upgradable from: 3.0.11-0ubuntu1]
             assert any(p.name == "libssl3" for p in packages)
             assert any(p.name == "openssl" for p in packages)
 
-
     async def test_dry_run_mode(self, updater):
         """Test dry run doesn't actually install."""
-        apt_list_output = b"libssl3/jammy-updates 3.0.13 amd64 [upgradable from: 3.0.11]\n"
+        apt_list_output = (
+            b"libssl3/jammy-updates 3.0.13 amd64 [upgradable from: 3.0.11]\n"
+        )
 
         progress_updates = []
 
@@ -155,12 +158,14 @@ openssl/jammy-updates 3.0.13-0ubuntu1 amd64 [upgradable from: 3.0.11-0ubuntu1]
             mock_list.returncode = 0
             mock_list.communicate = AsyncMock(return_value=(apt_list_output, b""))
 
-            mock_exec.side_effect = [mock_update, mock_list]
+            # Refresh in _run_apt_update, refresh + list in check_updates
+            mock_exec.side_effect = [mock_update, mock_update, mock_list]
 
             with patch.object(updater, "_logger", MagicMock()):
                 result = await updater.run_update(callback=track_progress, dry_run=True)
 
             assert result.success is True
+            assert [p.name for p in result.packages] == ["libssl3"]
             # Should reach COMPLETE phase
             assert any(p.phase == UpdatePhase.COMPLETE for p in progress_updates)
 
@@ -173,7 +178,6 @@ class TestFlatpakUpdater:
         """Create a FlatpakUpdater instance."""
         return FlatpakUpdater()
 
-
     async def test_check_available_true(self, updater):
         """Test check_available when flatpak exists."""
         with patch("asyncio.create_subprocess_exec") as mock_exec:
@@ -185,13 +189,11 @@ class TestFlatpakUpdater:
             result = await updater.check_available()
             assert result is True
 
-
     async def test_check_available_false(self, updater):
         """Test check_available when flatpak doesn't exist."""
         with patch("sysupdate.updaters.flatpak.command_on_path", return_value=False):
             result = await updater.check_available()
             assert result is False
-
 
     async def test_check_updates(self, updater):
         """Test check_updates returns app list."""
@@ -210,7 +212,6 @@ org.gimp.GIMP\tstable\t
             assert any(p.name == "firefox" for p in packages)
             assert any(p.name == "GIMP" for p in packages)
 
-
     async def test_check_updates_filters_runtimes(self, updater):
         """Test that runtimes and extensions are filtered."""
         flatpak_list_output = b"""org.mozilla.firefox\tstable\t
@@ -227,7 +228,6 @@ org.gnome.Platform.Locale\t45\t
 
             assert len(packages) == 1
             assert packages[0].name == "firefox"
-
 
     async def test_dry_run_mode(self, updater):
         """Test dry run doesn't actually update."""
@@ -259,13 +259,11 @@ class TestSnapUpdater:
         """Create a SnapUpdater instance."""
         return SnapUpdater()
 
-
     async def test_check_available_true(self, updater):
         """Test check_available when snap exists."""
         with patch("sysupdate.updaters.snap.command_on_path", return_value=True):
             result = await updater.check_available()
             assert result is True
-
 
     async def test_check_available_false(self, updater):
         """Test check_available when snap doesn't exist."""
@@ -278,10 +276,9 @@ class TestSnapUpdater:
             result = await updater.check_available()
             assert result is False
 
-
     async def test_check_updates(self, updater):
         """Test check_updates parses snap refresh --list output."""
-        snap_list_output = b"""Name                  Version    Rev    Size    Publisher        Notes
+        snap_list_output = b"""Name    Version    Rev    Size    Publisher    Notes
 firefox               125.0.1    4432   279MB   mozilla          -
 vlc                   3.0.20     3650   485MB   videolan         -
 spotify               1.2.31     71     181MB   spotify          -
@@ -299,10 +296,9 @@ spotify               1.2.31     71     181MB   spotify          -
             assert any(p.name == "vlc" for p in packages)
             assert any(p.name == "spotify" for p in packages)
 
-
     async def test_check_updates_filters_system_snaps(self, updater):
         """Test that system snaps are filtered out."""
-        snap_list_output = b"""Name                  Version    Rev    Size    Publisher        Notes
+        snap_list_output = b"""Name    Version    Rev    Size    Publisher    Notes
 firefox               125.0.1    4432   279MB   mozilla          -
 snapd                 2.61.3     21184  32MB    canonical        snapd
 core22                20240111   1122   64MB    canonical        base
@@ -320,7 +316,6 @@ gtk-common-themes     0.1-81     1535   64MB    canonical        -
             # Only firefox should remain, system snaps are filtered
             assert len(packages) == 1
             assert packages[0].name == "firefox"
-
 
     async def test_dry_run_mode(self, updater):
         """Test dry run doesn't actually update."""
@@ -345,7 +340,6 @@ firefox   125.0.1    4432   279MB   mozilla     -
             assert result.success is True
             assert any(p.phase == UpdatePhase.COMPLETE for p in progress_updates)
 
-
     async def test_no_updates_available(self, updater):
         """Test handling when no updates are available."""
         snap_list_output = b"All snaps up to date.\n"
@@ -368,13 +362,11 @@ class TestPacmanUpdater:
         """Create a PacmanUpdater instance."""
         return PacmanUpdater()
 
-
     async def test_check_available_true(self, updater):
         """Test check_available when pacman exists."""
         with patch("sysupdate.updaters.pacman.command_on_path", return_value=True):
             result = await updater.check_available()
             assert result is True
-
 
     async def test_check_available_false(self, updater):
         """Test check_available when pacman doesn't exist."""
@@ -386,7 +378,6 @@ class TestPacmanUpdater:
 
             result = await updater.check_available()
             assert result is False
-
 
     async def test_check_updates_checkupdates_format(self, updater):
         """Test check_updates parses checkupdates output format."""
@@ -400,7 +391,9 @@ python 3.11.7-1 -> 3.11.8-1
             with patch("asyncio.create_subprocess_exec") as mock_exec:
                 mock_proc = AsyncMock()
                 mock_proc.returncode = 0
-                mock_proc.communicate = AsyncMock(return_value=(checkupdates_output, b""))
+                mock_proc.communicate = AsyncMock(
+                    return_value=(checkupdates_output, b"")
+                )
                 mock_exec.return_value = mock_proc
 
                 packages = await updater.check_updates()
@@ -409,7 +402,6 @@ python 3.11.7-1 -> 3.11.8-1
                 linux_pkg = next(p for p in packages if p.name == "linux")
                 assert linux_pkg.old_version == "6.7.0-1"
                 assert linux_pkg.new_version == "6.7.1-1"
-
 
     async def test_check_updates_pacman_qu_format(self, updater):
         """Test check_updates parses pacman -Qu output format."""
@@ -428,8 +420,9 @@ firefox 122.0.1-1
                 packages = await updater.check_updates()
 
                 assert len(packages) == 2
-                assert any(p.name == "linux" and p.new_version == "6.7.1-1" for p in packages)
-
+                assert any(
+                    p.name == "linux" and p.new_version == "6.7.1-1" for p in packages
+                )
 
     async def test_check_updates_empty(self, updater):
         """Test handling when no updates are available."""
@@ -444,7 +437,6 @@ firefox 122.0.1-1
 
                 packages = await updater.check_updates()
                 assert len(packages) == 0
-
 
     async def test_dry_run_mode(self, updater):
         """Test dry run doesn't actually update."""
@@ -461,15 +453,18 @@ firefox 122.0.1-1
             with patch("asyncio.create_subprocess_exec") as mock_exec:
                 mock_proc = AsyncMock()
                 mock_proc.returncode = 0
-                mock_proc.communicate = AsyncMock(return_value=(checkupdates_output, b""))
+                mock_proc.communicate = AsyncMock(
+                    return_value=(checkupdates_output, b"")
+                )
                 mock_exec.return_value = mock_proc
 
                 with patch.object(updater, "_logger", MagicMock()):
-                    result = await updater.run_update(callback=track_progress, dry_run=True)
+                    result = await updater.run_update(
+                        callback=track_progress, dry_run=True
+                    )
 
                 assert result.success is True
                 assert any(p.phase == UpdatePhase.COMPLETE for p in progress_updates)
-
 
     async def test_get_current_versions(self, updater):
         """Test _get_current_versions parses pacman -Q output."""

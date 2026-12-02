@@ -3,7 +3,8 @@
 import json
 import shutil
 
-from ..utils.user_exec import user_exec_context
+from sysupdate.utils.user_exec import user_exec_context
+
 from .base import (
     BaseUpdater,
     Package,
@@ -24,6 +25,7 @@ class MiseUpdater(BaseUpdater):
 
     @property
     def name(self) -> str:
+        """Display name for this updater."""
         return "mise tools"
 
     @property
@@ -31,7 +33,11 @@ class MiseUpdater(BaseUpdater):
         return "mise"
 
     async def check_available(self) -> bool:
-        """Check if mise is installed for the invoking user."""
+        """Check if mise is installed for the invoking user.
+
+        Returns:
+            True when mise is installed for the invoking user.
+        """
         resolved = shutil.which("mise", path=self._search_path)
         if resolved is None:
             return False
@@ -39,7 +45,11 @@ class MiseUpdater(BaseUpdater):
         return True
 
     async def check_updates(self) -> list[Package]:
-        """List outdated tools from ``mise outdated --json``."""
+        """List outdated tools from ``mise outdated --json``.
+
+        Returns:
+            Pending outdated tools; empty when none are outdated.
+        """
         code, stdout = await capture_output(
             [self._executable, "outdated", "--json"], self._exec_kwargs
         )
@@ -68,7 +78,11 @@ class MiseUpdater(BaseUpdater):
         self,
         report: ProgressCallback,
     ) -> tuple[list[Package], bool, str]:
-        """Run ``mise upgrade`` when tools are outdated."""
+        """Run ``mise upgrade`` when tools are outdated.
+
+        Returns:
+            Tuple of (packages, success, error message).
+        """
         pending = await self.check_updates()
         if not pending:
             return [], True, ""

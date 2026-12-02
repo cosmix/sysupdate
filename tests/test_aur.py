@@ -99,7 +99,9 @@ class TestUpgrade:
         procs = [fake_proc(QUA), fake_proc("building\nok\n")]
         with patch("asyncio.create_subprocess_exec", side_effect=procs) as ex:
             pkgs, ok, err = await updater._do_upgrade(lambda _: None)
-        assert ok and err == "" and len(pkgs) == 2
+        assert ok
+        assert err == ""
+        assert len(pkgs) == 2
         assert ex.call_args_list[1].args == ("/usr/bin/yay", "-Sua", "--noconfirm")
 
     async def test_paru_skips_review(self, updater):

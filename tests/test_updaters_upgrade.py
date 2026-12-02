@@ -1,4 +1,7 @@
-"""Tests for _do_upgrade / run_update(dry_run=False) paths of Flatpak, Snap, and Pacman updaters."""
+"""Tests for the _do_upgrade / run_update(dry_run=False) paths.
+
+Covers the Flatpak, Snap and Pacman updaters.
+"""
 
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -94,9 +97,11 @@ class TestFlatpakUpgrade:
         def track(p: UpdateProgress) -> None:
             progress_updates.append(p)
 
-        with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
-            with patch.object(updater, "_logger", MagicMock()):
-                result = await updater.run_update(callback=track, dry_run=False)
+        with (
+            patch("asyncio.create_subprocess_exec", return_value=mock_proc),
+            patch.object(updater, "_logger", MagicMock()),
+        ):
+            result = await updater.run_update(callback=track, dry_run=False)
 
         assert result.success is True
         assert len(result.packages) >= 2
@@ -123,9 +128,11 @@ class TestFlatpakUpgrade:
         def track(p: UpdateProgress) -> None:
             progress_updates.append(p)
 
-        with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
-            with patch.object(updater, "_logger", MagicMock()):
-                result = await updater.run_update(callback=track, dry_run=False)
+        with (
+            patch("asyncio.create_subprocess_exec", return_value=mock_proc),
+            patch.object(updater, "_logger", MagicMock()),
+        ):
+            result = await updater.run_update(callback=track, dry_run=False)
 
         assert result.success is True
         assert len(result.packages) == 0
@@ -145,9 +152,11 @@ class TestFlatpakUpgrade:
         def track(p: UpdateProgress) -> None:
             progress_updates.append(p)
 
-        with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
-            with patch.object(updater, "_logger", MagicMock()):
-                result = await updater.run_update(callback=track, dry_run=False)
+        with (
+            patch("asyncio.create_subprocess_exec", return_value=mock_proc),
+            patch.object(updater, "_logger", MagicMock()),
+        ):
+            result = await updater.run_update(callback=track, dry_run=False)
 
         assert result.success is False
         assert result.error_message != ""
@@ -167,7 +176,7 @@ class TestSnapUpgrade:
         return SnapUpdater()
 
     async def test_upgrade_with_updates(self, updater: SnapUpdater):
-        """Successful snap refresh with two snaps populates packages and reports phases."""
+        """Successful snap refresh with two snaps populates packages and phases."""
         # check_updates: snap refresh --list
         check_output = (
             b"Name                  Version    Rev    Size    Publisher        Notes\n"
@@ -178,7 +187,7 @@ class TestSnapUpgrade:
 
         # _get_current_versions: snap list
         list_output = (
-            b"Name                  Version    Rev    Tracking         Publisher   Notes\n"
+            b"Name         Version    Rev    Tracking         Publisher   Notes\n"
             b"firefox               124.0.2    4336   latest/stable    mozilla     -\n"
             b"thunderbird           115.6.0    430    latest/stable    canonical   -\n"
         )
@@ -301,7 +310,7 @@ class TestPacmanUpgrade:
 
     async def test_upgrade_with_updates(self, updater: PacmanUpdater):
         """Successful pacman -Syu with two packages produces correct result."""
-        # check_updates: checkupdates
+        # Process for the check_updates step (checkupdates)
         checkupdates_output = b"linux 6.1.0-1 -> 6.1.1-1\nmesa 23.0-1 -> 23.1-1\n"
         mock_check_proc = _make_communicate_process(checkupdates_output, returncode=0)
 
@@ -333,14 +342,16 @@ class TestPacmanUpgrade:
         def track(p: UpdateProgress) -> None:
             progress_updates.append(p)
 
-        with patch("sysupdate.updaters.pacman.command_on_path", return_value=True):
-            with patch("asyncio.create_subprocess_exec") as mock_exec:
-                mock_exec.side_effect = [
-                    mock_check_proc,  # check_updates (checkupdates)
-                    mock_syu_proc,  # sudo pacman -Syu
-                ]
-                with patch.object(updater, "_logger", MagicMock()):
-                    result = await updater.run_update(callback=track, dry_run=False)
+        with (
+            patch("sysupdate.updaters.pacman.command_on_path", return_value=True),
+            patch("asyncio.create_subprocess_exec") as mock_exec,
+            patch.object(updater, "_logger", MagicMock()),
+        ):
+            mock_exec.side_effect = [
+                mock_check_proc,  # check_updates (checkupdates)
+                mock_syu_proc,  # sudo pacman -Syu
+            ]
+            result = await updater.run_update(callback=track, dry_run=False)
 
         assert result.success is True
         assert len(result.packages) == 2
@@ -412,11 +423,13 @@ class TestPacmanUpgrade:
         def track(p: UpdateProgress) -> None:
             progress_updates.append(p)
 
-        with patch("sysupdate.updaters.pacman.command_on_path", return_value=True):
-            with patch("asyncio.create_subprocess_exec") as mock_exec:
-                mock_exec.side_effect = [mock_check_proc]
-                with patch.object(updater, "_logger", MagicMock()):
-                    result = await updater.run_update(callback=track, dry_run=False)
+        with (
+            patch("sysupdate.updaters.pacman.command_on_path", return_value=True),
+            patch("asyncio.create_subprocess_exec") as mock_exec,
+            patch.object(updater, "_logger", MagicMock()),
+        ):
+            mock_exec.side_effect = [mock_check_proc]
+            result = await updater.run_update(callback=track, dry_run=False)
 
         assert result.success is True
         assert len(result.packages) == 0
@@ -425,7 +438,7 @@ class TestPacmanUpgrade:
 
     async def test_upgrade_subprocess_failure(self, updater: PacmanUpdater):
         """Non-zero exit code from pacman -Syu results in error."""
-        # check_updates: checkupdates
+        # Process for the check_updates step (checkupdates)
         checkupdates_output = b"linux 6.1.0-1 -> 6.1.1-1\n"
         mock_check_proc = _make_communicate_process(checkupdates_output, returncode=0)
 
@@ -444,14 +457,16 @@ class TestPacmanUpgrade:
         def track(p: UpdateProgress) -> None:
             progress_updates.append(p)
 
-        with patch("sysupdate.updaters.pacman.command_on_path", return_value=True):
-            with patch("asyncio.create_subprocess_exec") as mock_exec:
-                mock_exec.side_effect = [
-                    mock_check_proc,
-                    mock_syu_proc,
-                ]
-                with patch.object(updater, "_logger", MagicMock()):
-                    result = await updater.run_update(callback=track, dry_run=False)
+        with (
+            patch("sysupdate.updaters.pacman.command_on_path", return_value=True),
+            patch("asyncio.create_subprocess_exec") as mock_exec,
+            patch.object(updater, "_logger", MagicMock()),
+        ):
+            mock_exec.side_effect = [
+                mock_check_proc,
+                mock_syu_proc,
+            ]
+            result = await updater.run_update(callback=track, dry_run=False)
 
         assert result.success is False
         assert (

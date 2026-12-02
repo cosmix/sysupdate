@@ -1,4 +1,7 @@
-"""Tests for base updater module: create_scaled_callback, read_process_lines, BaseUpdater.run_update error paths."""
+"""Tests for the base updater module.
+
+Covers create_scaled_callback, read_process_lines and run_update error paths.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +23,7 @@ from sysupdate.updaters.base import (
 # create_scaled_callback
 # ---------------------------------------------------------------------------
 
+
 class TestCreateScaledCallback:
     """Tests for the create_scaled_callback helper."""
 
@@ -38,7 +42,9 @@ class TestCreateScaledCallback:
     def test_scaling_downloading_phase(self):
         """Progress in a scaled phase should map [0,1] -> [scale_start, scale_end]."""
         received: list[UpdateProgress] = []
-        def cb(p): received.append(p)
+
+        def cb(p):
+            received.append(p)
 
         scaled = create_scaled_callback(
             cb,
@@ -58,7 +64,9 @@ class TestCreateScaledCallback:
     def test_non_scaled_phase_passes_through(self):
         """Phases not in phases_to_scale should pass the original progress unchanged."""
         received: list[UpdateProgress] = []
-        def cb(p): received.append(p)
+
+        def cb(p):
+            received.append(p)
 
         original = UpdateProgress(phase=UpdatePhase.CHECKING, progress=0.42)
         scaled = create_scaled_callback(
@@ -75,7 +83,9 @@ class TestCreateScaledCallback:
     def test_phases_to_scale_none_scales_all(self):
         """When phases_to_scale is None every phase is scaled."""
         received: list[UpdateProgress] = []
-        def cb(p): received.append(p)
+
+        def cb(p):
+            received.append(p)
 
         scaled = create_scaled_callback(cb, scale_start=0.2, scale_end=0.8)
 
@@ -88,7 +98,9 @@ class TestCreateScaledCallback:
     def test_boundary_zero(self):
         """progress=0.0 should map to scale_start."""
         received: list[UpdateProgress] = []
-        def cb(p): received.append(p)
+
+        def cb(p):
+            received.append(p)
 
         scaled = create_scaled_callback(
             cb,
@@ -103,7 +115,9 @@ class TestCreateScaledCallback:
     def test_boundary_one(self):
         """progress=1.0 should map to scale_end."""
         received: list[UpdateProgress] = []
-        def cb(p): received.append(p)
+
+        def cb(p):
+            received.append(p)
 
         scaled = create_scaled_callback(
             cb,
@@ -118,7 +132,9 @@ class TestCreateScaledCallback:
     def test_all_fields_preserved_in_scaled_copy(self):
         """The scaled UpdateProgress should carry over every field except progress."""
         received: list[UpdateProgress] = []
-        def cb(p): received.append(p)
+
+        def cb(p):
+            received.append(p)
 
         original = UpdateProgress(
             phase=UpdatePhase.DOWNLOADING,
@@ -153,6 +169,7 @@ class TestCreateScaledCallback:
 # ---------------------------------------------------------------------------
 # read_process_lines
 # ---------------------------------------------------------------------------
+
 
 def _make_stream_reader(data: bytes) -> asyncio.StreamReader:
     """Create a StreamReader pre-loaded with *data* so reads return it then EOF."""
@@ -236,6 +253,7 @@ class TestReadProcessLines:
 # BaseUpdater.run_update error paths
 # ---------------------------------------------------------------------------
 
+
 class _StubUpdater(BaseUpdater):
     """Minimal concrete subclass for testing BaseUpdater.run_update."""
 
@@ -268,9 +286,9 @@ class TestBaseUpdaterRunUpdate:
         updater = _StubUpdater(do_upgrade_side_effect=FileNotFoundError("apt"))
         progress_updates: list[UpdateProgress] = []
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             result = await updater.run_update(
-                callback=lambda p: progress_updates.append(p),
+                callback=progress_updates.append,
             )
 
         assert result.success is False
@@ -284,9 +302,9 @@ class TestBaseUpdaterRunUpdate:
         )
         progress_updates: list[UpdateProgress] = []
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             result = await updater.run_update(
-                callback=lambda p: progress_updates.append(p),
+                callback=progress_updates.append,
             )
 
         assert result.success is False
@@ -301,7 +319,7 @@ class TestBaseUpdaterRunUpdate:
         mock_process = MagicMock()
         mock_process.kill = MagicMock()
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             updater._process = mock_process
             await updater.run_update()
 
@@ -315,7 +333,7 @@ class TestBaseUpdaterRunUpdate:
         mock_process = MagicMock()
         mock_process.kill.side_effect = ProcessLookupError
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             updater._process = mock_process
             # Should not raise
             result = await updater.run_update()
@@ -328,9 +346,9 @@ class TestBaseUpdaterRunUpdate:
         updater = _StubUpdater()
         progress_updates: list[UpdateProgress] = []
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             result = await updater.run_update(
-                callback=lambda p: progress_updates.append(p),
+                callback=progress_updates.append,
                 dry_run=True,
             )
 
@@ -345,9 +363,9 @@ class TestBaseUpdaterRunUpdate:
         updater = _StubUpdater(do_upgrade_return=(packages, True, ""))
         progress_updates: list[UpdateProgress] = []
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             result = await updater.run_update(
-                callback=lambda p: progress_updates.append(p),
+                callback=progress_updates.append,
                 dry_run=False,
             )
 
@@ -361,9 +379,9 @@ class TestBaseUpdaterRunUpdate:
         updater = _StubUpdater(do_upgrade_return=([], False, "upgrade failed"))
         progress_updates: list[UpdateProgress] = []
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             result = await updater.run_update(
-                callback=lambda p: progress_updates.append(p),
+                callback=progress_updates.append,
                 dry_run=False,
             )
 
@@ -378,7 +396,7 @@ class TestBaseUpdaterRunUpdate:
         """end_time should be populated regardless of success or failure."""
         updater = _StubUpdater()
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             result = await updater.run_update(dry_run=True)
 
         assert result.end_time is not None
@@ -388,7 +406,7 @@ class TestBaseUpdaterRunUpdate:
         updater = _StubUpdater()
         mock_logger = MagicMock()
 
-        with patch("sysupdate.utils.logging.UpdateLogger", return_value=mock_logger):
+        with patch("sysupdate.updaters.base.UpdateLogger", return_value=mock_logger):
             await updater.run_update(dry_run=True)
 
         mock_logger.close.assert_called_once()
@@ -398,7 +416,7 @@ class TestBaseUpdaterRunUpdate:
         updater = _StubUpdater(do_upgrade_side_effect=RuntimeError("fail"))
         mock_logger = MagicMock()
 
-        with patch("sysupdate.utils.logging.UpdateLogger", return_value=mock_logger):
+        with patch("sysupdate.updaters.base.UpdateLogger", return_value=mock_logger):
             await updater.run_update()
 
         mock_logger.close.assert_called_once()
@@ -407,7 +425,7 @@ class TestBaseUpdaterRunUpdate:
         """Passing callback=None should not cause errors."""
         updater = _StubUpdater()
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             result = await updater.run_update(callback=None, dry_run=True)
 
         assert result.success is True
@@ -417,9 +435,9 @@ class TestBaseUpdaterRunUpdate:
         updater = _StubUpdater()
         progress_updates: list[UpdateProgress] = []
 
-        with patch("sysupdate.utils.logging.UpdateLogger"):
+        with patch("sysupdate.updaters.base.UpdateLogger"):
             await updater.run_update(
-                callback=lambda p: progress_updates.append(p),
+                callback=progress_updates.append,
                 dry_run=True,
             )
 

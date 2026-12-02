@@ -3,7 +3,8 @@
 import re
 import shutil
 
-from ..utils.user_exec import runs_as_root, user_exec_context
+from sysupdate.utils.user_exec import runs_as_root, user_exec_context
+
 from .base import (
     BaseUpdater,
     Package,
@@ -36,6 +37,7 @@ class AurUpdater(BaseUpdater):
 
     @property
     def name(self) -> str:
+        """Display name, including the helper once one was found."""
         return f"AUR ({self._helper})" if self._helper else "AUR"
 
     @property
@@ -43,7 +45,11 @@ class AurUpdater(BaseUpdater):
         return "aur"
 
     async def check_available(self) -> bool:
-        """Available with yay or paru and pacman present, never as root."""
+        """Available with yay or paru and pacman present, never as root.
+
+        Returns:
+            True when a helper and pacman are present and not running as root.
+        """
         if runs_as_root(self._exec_kwargs):
             return False
         if shutil.which("pacman", path=self._search_path) is None:
@@ -57,7 +63,11 @@ class AurUpdater(BaseUpdater):
         return False
 
     async def check_updates(self) -> list[Package]:
-        """List pending AUR updates from ``<helper> -Qua``."""
+        """List pending AUR updates from ``<helper> -Qua``.
+
+        Returns:
+            Pending AUR packages; empty when none are pending.
+        """
         if not self._helper_path:
             return []
         _, stdout = await capture_output([self._helper_path, "-Qua"], self._exec_kwargs)
@@ -72,7 +82,11 @@ class AurUpdater(BaseUpdater):
         self,
         report: ProgressCallback,
     ) -> tuple[list[Package], bool, str]:
-        """Run ``<helper> -Sua --noconfirm`` when AUR updates are pending."""
+        """Run ``<helper> -Sua --noconfirm`` when AUR updates are pending.
+
+        Returns:
+            Tuple of (packages, success, error message).
+        """
         pending = await self.check_updates()
         if not pending or self._helper is None:
             return [], True, ""

@@ -9,7 +9,11 @@ from .base import BaseUpdater, read_process_lines
 async def capture_output(
     argv: list[str], exec_kwargs: dict[str, Any]
 ) -> tuple[int, str]:
-    """Run ``argv`` and return ``(returncode, stdout)``; stderr is discarded."""
+    """Run ``argv`` and return ``(returncode, stdout)``; stderr is discarded.
+
+    Returns:
+        Tuple of (return code, decoded stdout); a None return code is reported as 0.
+    """
     proc = await asyncio.create_subprocess_exec(
         *argv,
         stdin=asyncio.subprocess.DEVNULL,
@@ -34,6 +38,10 @@ async def run_logged(
 
     The process is stored on ``owner`` so ``run_update`` can kill it on
     cleanup. Returns ``(returncode, last output line)``.
+
+
+    Returns:
+        Tuple of (return code, last output line); a None return code is reported as 0.
     """
     proc = await asyncio.create_subprocess_exec(
         *argv,
@@ -42,12 +50,11 @@ async def run_logged(
         stderr=asyncio.subprocess.STDOUT,
         **exec_kwargs,
     )
-    owner._process = proc
+    owner.track_process(proc)
     last_line = ""
     if proc.stdout:
         async for line in read_process_lines(proc.stdout):
             last_line = line
-            if owner._logger:
-                owner._logger.log(line)
+            owner.log_line(line)
     await proc.wait()
     return proc.returncode or 0, last_line

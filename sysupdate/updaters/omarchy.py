@@ -1,9 +1,11 @@
 """Omarchy updater: applies pending ``omarchy-migrate`` migrations."""
 
 import os
+from pathlib import Path
 
-from ..utils.omarchy import find_omarchy_migrate
-from ..utils.user_exec import user_exec_context, user_home
+from sysupdate.utils.omarchy import find_omarchy_migrate
+from sysupdate.utils.user_exec import user_exec_context, user_home
+
 from .base import (
     BaseUpdater,
     Package,
@@ -30,6 +32,7 @@ class OmarchyMigrateUpdater(BaseUpdater):
 
     @property
     def name(self) -> str:
+        """Display name for this updater."""
         return "Omarchy migrations"
 
     @property
@@ -37,7 +40,11 @@ class OmarchyMigrateUpdater(BaseUpdater):
         return "omarchy"
 
     async def check_available(self) -> bool:
-        """Check if the omarchy-migrate script can be found."""
+        """Check if the omarchy-migrate script can be found.
+
+        Returns:
+            True when omarchy-migrate is found.
+        """
         found = find_omarchy_migrate(self._search_path, user_home(self._exec_kwargs))
         if found is None:
             return False
@@ -51,16 +58,20 @@ class OmarchyMigrateUpdater(BaseUpdater):
         Migrations call other ``omarchy-*`` commands, which are missing from
         PATH under sudo or when the script was found by a fallback location.
         """
-        bin_dir = os.path.dirname(os.path.realpath(script))
-        root = os.path.dirname(bin_dir)
+        bin_dir = Path(script).resolve().parent
+        root = bin_dir.parent
         env = dict(self._exec_kwargs.get("env") or os.environ)
         env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
-        if os.path.isdir(os.path.join(root, "migrations")):
-            env.setdefault("OMARCHY_PATH", root)
+        if (root / "migrations").is_dir():
+            env.setdefault("OMARCHY_PATH", str(root))
         self._exec_kwargs = {**self._exec_kwargs, "env": env}
 
     async def check_updates(self) -> list[Package]:
-        """List pending migrations from ``omarchy-migrate --pending``."""
+        """List pending migrations from ``omarchy-migrate --pending``.
+
+        Returns:
+            Pending migrations as packages; empty when none are pending.
+        """
         code, stdout = await capture_output(
             [self._executable, "--pending"], self._exec_kwargs
         )
@@ -84,7 +95,11 @@ class OmarchyMigrateUpdater(BaseUpdater):
         self,
         report: ProgressCallback,
     ) -> tuple[list[Package], bool, str]:
-        """Run ``omarchy-migrate``; skipped when ``--pending`` reports none."""
+        """Run ``omarchy-migrate``; skipped when ``--pending`` reports none.
+
+        Returns:
+            Tuple of (packages, success, error message).
+        """
         pending = await self.check_updates()
         if self._pending_supported and not pending:
             return [], True, ""

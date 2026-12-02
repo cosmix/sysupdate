@@ -4,7 +4,8 @@ import asyncio
 import re
 import shutil
 
-from ..utils.user_exec import user_exec_context
+from sysupdate.utils.user_exec import user_exec_context
+
 from .base import (
     BaseUpdater,
     Package,
@@ -36,6 +37,7 @@ class CliToolUpdater(BaseUpdater):
 
     @property
     def name(self) -> str:
+        """Display name for this tool."""
         return self._display_name
 
     @property
@@ -43,7 +45,11 @@ class CliToolUpdater(BaseUpdater):
         return self._command
 
     async def check_available(self) -> bool:
-        """Check if the tool is installed."""
+        """Check if the tool is installed.
+
+        Returns:
+            True when the tool is installed.
+        """
         resolved = shutil.which(self._command, path=self._search_path)
         if resolved is None:
             return False
@@ -51,7 +57,11 @@ class CliToolUpdater(BaseUpdater):
         return True
 
     async def check_updates(self) -> list[Package]:
-        """These tools have no check-only mode, so a dry run reports nothing."""
+        """Report nothing: these tools have no check-only mode.
+
+        Returns:
+            Empty list; these tools report no pending updates.
+        """
         return []
 
     async def _get_version(self) -> str:
@@ -72,7 +82,11 @@ class CliToolUpdater(BaseUpdater):
         self,
         report: ProgressCallback,
     ) -> tuple[list[Package], bool, str]:
-        """Run ``<command> update`` and report the version change, if any."""
+        """Run ``<command> update`` and report the version change, if any.
+
+        Returns:
+            Tuple of (packages, success, error message).
+        """
         before = await self._get_version()
 
         self._process = await asyncio.create_subprocess_exec(

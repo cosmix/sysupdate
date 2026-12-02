@@ -3,11 +3,28 @@
 from __future__ import annotations
 
 import abc
-import asyncio
+import contextlib
+import logging
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from enum import Enum
-from typing import AsyncIterator, Callable, Protocol
+from enum import Enum, StrEnum
+from typing import TYPE_CHECKING, Protocol
+
+from sysupdate.utils.logging import UpdateLogger
+
+if TYPE_CHECKING:
+    import asyncio
+
+logger = logging.getLogger(__name__)
+
+# Fraction of the overall progress bar reserved for the checking phase.
+CHECKING_PROGRESS_END = 0.1
+
+
+def local_now() -> datetime:
+    """Return the current local time as a timezone-aware datetime."""
+    return datetime.now().astimezone()
 
 
 class UpdatePhase(Enum):
@@ -21,7 +38,7 @@ class UpdatePhase(Enum):
     ERROR = "error"
 
 
-class PackageStatus(str, Enum):
+class PackageStatus(StrEnum):
     """Status of a package during update.
 
     Extends str so that comparisons like ``status == "pending"`` still work.
@@ -71,7 +88,7 @@ class UpdateResult:
     success: bool
     packages: list[Package] = field(default_factory=list)
     error_message: str = ""
-    start_time: datetime = field(default_factory=datetime.now)
+    start_time: datetime = field(default_factory=local_now)
     end_time: datetime | None = None
 
 
@@ -96,6 +113,7 @@ def create_scaled_callback(
 
     Returns:
         A new callback that scales the progress values.
+
     """
 
     def scaled(update: UpdateProgress) -> None:
@@ -142,10 +160,10 @@ class UpdaterProtocol(Protocol):
     async def run_update(
         self,
         callback: ProgressCallback | None = None,
+        *,
         dry_run: bool = False,
     ) -> UpdateResult:
-        """
-        Run the update process.
+        """Run the update process.
 
         Args:
             callback: Optional callback for progress updates
@@ -153,6 +171,7 @@ class UpdaterProtocol(Protocol):
 
         Returns:
             UpdateResult with success status and package list
+
         """
         ...
 
@@ -161,9 +180,9 @@ async def read_process_lines(
     stdout: asyncio.StreamReader,
     chunk_size: int = 1024,
 ) -> AsyncIterator[str]:
-    """Async generator that yields lines from a process stdout.
+    r"""Yield lines from a process stdout.
 
-    Handles both newline (``\\n``) and carriage-return (``\\r``) delimiters,
+    Handles both newline (``\n``) and carriage-return (``\r``) delimiters,
     stripping whitespace from each yielded line. Empty lines are skipped.
 
     Args:
@@ -172,6 +191,7 @@ async def read_process_lines(
 
     Yields:
         Non-empty, stripped lines from the process output.
+
     """
     buffer = ""
     while True:
@@ -204,7 +224,6 @@ class BaseUpdater(abc.ABC):
     """
 
     def __init__(self) -> None:
-        from ..utils.logging import UpdateLogger
 
         self._logger: UpdateLogger | None = None
         self._process: asyncio.subprocess.Process | None = None
@@ -242,12 +261,14 @@ class BaseUpdater(abc.ABC):
 
         Returns:
             Tuple of (packages, success, error_message).
+
         """
         ...
 
     async def run_update(
         self,
         callback: ProgressCallback | None = None,
+        *,
         dry_run: bool = False,
     ) -> UpdateResult:
         """Run the update process using the template method pattern.
@@ -258,13 +279,10 @@ class BaseUpdater(abc.ABC):
 
         Returns:
             UpdateResult with success status and package list.
-        """
-        from ..utils.logging import UpdateLogger
 
+        """
         result = UpdateResult(success=False)
         self._logger = UpdateLogger(self._logger_name)
-
-        checking_end = 0.1
 
         def report(progress: UpdateProgress) -> None:
             if callback:
@@ -278,70 +296,93 @@ class BaseUpdater(abc.ABC):
                     message=f"Checking for {self.name.split()[0]} updates...",
                 )
             )
-
             if dry_run:
-                packages = await self.check_updates()
-                result.packages = packages
-                result.success = True
-                report(
-                    UpdateProgress(
-                        phase=UpdatePhase.COMPLETE,
-                        progress=1.0,
-                        completed_packages=len(packages),
-                        total_packages=len(packages),
-                    )
-                )
+                await self._run_dry(result, report)
             else:
-                scaled_callback = create_scaled_callback(
-                    report,
-                    scale_start=checking_end,
-                    scale_end=1.0,
-                    phases_to_scale={UpdatePhase.DOWNLOADING, UpdatePhase.INSTALLING},
-                )
-                packages, success, error = await self._do_upgrade(scaled_callback)
-                result.packages = packages
-                result.success = success
-                result.error_message = error
-                if success:
-                    report(
-                        UpdateProgress(
-                            phase=UpdatePhase.COMPLETE,
-                            progress=1.0,
-                            completed_packages=len(packages),
-                            total_packages=len(packages),
-                        )
-                    )
-                else:
-                    report(
-                        UpdateProgress(
-                            phase=UpdatePhase.ERROR,
-                            message=error,
-                        )
-                    )
+                await self._run_upgrade(result, report)
         except FileNotFoundError:
             result.error_message = f"{self.name} not found"
             report(
-                UpdateProgress(
-                    phase=UpdatePhase.ERROR,
-                    message=result.error_message,
-                )
+                UpdateProgress(phase=UpdatePhase.ERROR, message=result.error_message)
             )
         except Exception as e:
+            # Boundary: one failing updater must not stop the concurrent ones.
+            logger.exception("%s update failed", self.name)
             result.error_message = str(e)
+            report(UpdateProgress(phase=UpdatePhase.ERROR, message=str(e)))
+        finally:
+            self._cleanup()
+
+        result.end_time = local_now()
+        return result
+
+    async def _run_dry(self, result: UpdateResult, report: ProgressCallback) -> None:
+        """Check for updates only and record them on ``result``."""
+        packages = await self.check_updates()
+        result.packages = packages
+        result.success = True
+        report(
+            UpdateProgress(
+                phase=UpdatePhase.COMPLETE,
+                progress=1.0,
+                completed_packages=len(packages),
+                total_packages=len(packages),
+            )
+        )
+
+    async def _run_upgrade(
+        self,
+        result: UpdateResult,
+        report: ProgressCallback,
+    ) -> None:
+        """Run the subclass upgrade and record the outcome on ``result``."""
+        scaled_callback = create_scaled_callback(
+            report,
+            scale_start=CHECKING_PROGRESS_END,
+            scale_end=1.0,
+            phases_to_scale={UpdatePhase.DOWNLOADING, UpdatePhase.INSTALLING},
+        )
+        packages, success, error = await self._do_upgrade(scaled_callback)
+        self._record_outcome(result, report, packages, success=success, error=error)
+
+    @staticmethod
+    def _record_outcome(
+        result: UpdateResult,
+        report: ProgressCallback,
+        packages: list[Package],
+        *,
+        success: bool,
+        error: str,
+    ) -> None:
+        """Store an upgrade outcome on ``result`` and report its final phase."""
+        result.packages = packages
+        result.success = success
+        result.error_message = error
+        if success:
             report(
                 UpdateProgress(
-                    phase=UpdatePhase.ERROR,
-                    message=str(e),
+                    phase=UpdatePhase.COMPLETE,
+                    progress=1.0,
+                    completed_packages=len(packages),
+                    total_packages=len(packages),
                 )
             )
-        finally:
-            if self._process:
-                try:
-                    self._process.kill()
-                except ProcessLookupError:
-                    pass
-            if self._logger:
-                self._logger.close()
+        else:
+            report(UpdateProgress(phase=UpdatePhase.ERROR, message=error))
 
-        result.end_time = datetime.now()
-        return result
+    def track_process(self, process: asyncio.subprocess.Process) -> None:
+        """Remember ``process`` so cleanup can kill it if it is still running."""
+        self._process = process
+
+    def log_line(self, line: str) -> None:
+        """Write ``line`` to the per-updater log, if one is open."""
+        if self._logger:
+            self._logger.log(line)
+
+    def _cleanup(self) -> None:
+        """Kill any still-running subprocess and close the log file."""
+        if self._process:
+            with contextlib.suppress(ProcessLookupError):
+                self._process.kill()
+        if self._logger:
+            self._logger.close()

@@ -16,7 +16,9 @@ class TestPackageInfo:
             name="libssl3",
             version="3.0.13-0ubuntu1",
             old_version="3.0.11-0ubuntu1",
-            uris=["http://archive.ubuntu.com/pool/main/o/openssl/libssl3_3.0.13_amd64.deb"],
+            uris=[
+                "http://archive.ubuntu.com/pool/main/o/openssl/libssl3_3.0.13_amd64.deb"
+            ],
             filename="libssl3_3.0.13-0ubuntu1_amd64.deb",
             size=1234567,
             sha256="abc123def456",
@@ -110,9 +112,11 @@ class TestAptCacheWrapper:
 
     def test_init_raises_when_apt_unavailable(self):
         """Test that AptCacheWrapper raises RuntimeError when apt module is missing."""
-        with patch("sysupdate.updaters.apt_cache.APT_AVAILABLE", False):
-            with pytest.raises(RuntimeError, match="python3-apt is not available"):
-                AptCacheWrapper()
+        with (
+            patch("sysupdate.updaters.apt_cache.APT_AVAILABLE", False),
+            pytest.raises(RuntimeError, match="python3-apt is not available"),
+        ):
+            AptCacheWrapper()
 
     def test_init_succeeds_when_apt_available(self):
         """Test that AptCacheWrapper initializes when apt module is present."""
@@ -121,7 +125,7 @@ class TestAptCacheWrapper:
             assert wrapper._cache is None
 
     def test_get_upgradable_packages_returns_package_infos(self):
-        """Test that get_upgradable_packages returns correctly populated PackageInfo objects."""
+        """Test that get_upgradable_packages returns populated PackageInfo objects."""
         # Build mock package objects
         mock_installed = MagicMock()
         mock_installed.version = "3.0.11"
@@ -226,8 +230,12 @@ class TestAptCacheWrapper:
         """Test that AttributeError when accessing URIs is handled gracefully."""
         mock_candidate = MagicMock()
         mock_candidate.version = "1.0"
-        mock_candidate.uris = property(lambda self: (_ for _ in ()).throw(AttributeError))
-        type(mock_candidate).uris = property(lambda self: (_ for _ in ()).throw(AttributeError))
+        mock_candidate.uris = property(
+            lambda self: (_ for _ in ()).throw(AttributeError)
+        )
+        type(mock_candidate).uris = property(
+            lambda self: (_ for _ in ()).throw(AttributeError)
+        )
 
         mock_pkg = MagicMock()
         mock_pkg.marked_upgrade = True

@@ -1,6 +1,7 @@
 """Tests for Omarchy detection and the migration updater."""
 
 import os
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -46,7 +47,7 @@ class TestFindOmarchyMigrate:
 
     def test_non_executable_ignored(self, tmp_path):
         script = _script(tmp_path / ".local/share/omarchy")
-        os.chmod(script, 0o644)
+        Path(script).chmod(0o644)
         with (
             patch("shutil.which", return_value=None),
             patch.dict("os.environ", {}, clear=False) as env,
@@ -126,7 +127,9 @@ class TestOmarchyUpdater:
         procs = [fake_proc(PENDING), fake_proc("migrated\n")]
         with patch("asyncio.create_subprocess_exec", side_effect=procs) as ex:
             pkgs, ok, err = await updater._do_upgrade(lambda _: None)
-        assert ok and err == "" and len(pkgs) == 2
+        assert ok
+        assert err == ""
+        assert len(pkgs) == 2
         assert ex.call_args_list[1].args == ("omarchy-migrate",)
 
     async def test_unsupported_pending_still_runs(self, updater):

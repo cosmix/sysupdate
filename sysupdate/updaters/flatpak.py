@@ -4,8 +4,9 @@ import asyncio
 import os
 import re
 
-from ..utils import command_on_path
-from ..utils.parsing import clean_flatpak_ref, parse_flatpak_output
+from sysupdate.utils import command_on_path
+from sysupdate.utils.parsing import clean_flatpak_ref, parse_flatpak_output
+
 from .base import (
     BaseUpdater,
     Package,
@@ -16,14 +17,136 @@ from .base import (
 )
 
 # Skip patterns for filtering runtime/extension packages
-FLATPAK_SKIP_PATTERNS = frozenset([
-    "Locale",
-    "Extension",
-    "Platform",
-    "GL.",
-    "Sdk",
-    "Runtime",
-])
+FLATPAK_SKIP_PATTERNS = frozenset(
+    [
+        "Locale",
+        "Extension",
+        "Platform",
+        "GL.",
+        "Sdk",
+        "Runtime",
+    ]
+)
+
+
+# Minimum progress step worth reporting while downloading.
+_PROGRESS_REPORT_STEP = 0.01
+# An app being installed counts as half done until its completion line.
+_INSTALLING_FRACTION = 0.5
+# A check-update line has the ref and the branch, tab-separated.
+_REMOTE_LS_FIELDS = 2
+
+_NUMBERED_LINE = re.compile(r"^\s*(\d+)\.\s+(\S+)")
+_PERCENT = re.compile(r"(\d+)\s*%")
+_DOWNLOAD_APP = re.compile(r"(?:Downloading|Fetching)\s+(\S+)")
+_ACTION_APP = re.compile(r"(?:Installing|Updating|Deploying)\s+(\S+)")
+_COMPLETION_MARKERS = ("done", "installed", "updated")
+
+
+def _is_skipped(text: str) -> bool:
+    """Return True for runtime/extension refs that are not user-facing apps."""
+    return any(skip in text for skip in FLATPAK_SKIP_PATTERNS)
+
+
+def _no_progress_bar_env() -> dict[str, str]:
+    """Return the environment with Flatpak's interactive progress bar disabled."""
+    env = os.environ.copy()
+    env["FLATPAK_TTY_MODE"] = "none"
+    return env
+
+
+class _UpgradeProgress:
+    """Turns ``flatpak update`` output lines into progress reports."""
+
+    def __init__(self, report: ProgressCallback) -> None:
+        self._report = report
+        self._total_apps = 0
+        self._completed = 0
+        self._current_app = ""
+        self._last_progress = 0.0
+
+    def handle(self, line: str) -> bool:
+        """Process one output line.
+
+        Returns:
+            True when flatpak reported there is nothing to do.
+
+        """
+        if "Nothing to do" in line:
+            self._report(
+                UpdateProgress(
+                    phase=UpdatePhase.COMPLETE,
+                    progress=1.0,
+                    message="Already up to date",
+                )
+            )
+            return True
+
+        self._count_total(line)
+        self._on_download(line)
+        self._on_action(line)
+        self._on_completion(line)
+        return False
+
+    def _emit(self, phase: UpdatePhase, progress: float) -> None:
+        """Report ``progress`` with the current app and counters."""
+        self._report(
+            UpdateProgress(
+                phase=phase,
+                progress=progress,
+                total_packages=self._total_apps,
+                completed_packages=self._completed,
+                current_package=self._current_app,
+            )
+        )
+
+    def _count_total(self, line: str) -> None:
+        """Count apps from the numbered transaction list (skipping runtimes)."""
+        match = _NUMBERED_LINE.match(line)
+        if match and not _is_skipped(match.group(2)):
+            self._total_apps += 1
+
+    def _on_download(self, line: str) -> None:
+        """Report download progress from a percentage in the line."""
+        match = _PERCENT.search(line)
+        if not match:
+            return
+        pct = int(match.group(1))
+
+        # Try to extract current app name
+        app_match = _DOWNLOAD_APP.search(line)
+        if app_match:
+            self._current_app = clean_flatpak_ref(app_match.group(1))
+
+        # Calculate overall progress
+        if self._total_apps > 0:
+            progress = (self._completed + pct / 100.0) / self._total_apps
+        else:
+            progress = pct / 100.0
+
+        if progress > self._last_progress + _PROGRESS_REPORT_STEP:
+            self._last_progress = progress
+            self._emit(UpdatePhase.DOWNLOADING, progress)
+
+    def _on_action(self, line: str) -> None:
+        """Detect installation/updating actions on an app."""
+        match = _ACTION_APP.search(line)
+        if not match or _is_skipped(match.group(1)):
+            return
+        self._current_app = clean_flatpak_ref(match.group(1))
+        progress = (self._completed + _INSTALLING_FRACTION) / max(self._total_apps, 1)
+        self._emit(UpdatePhase.INSTALLING, progress)
+
+    def _on_completion(self, line: str) -> None:
+        """Count a completed app."""
+        lowered = line.lower()
+        if any(marker in lowered for marker in _COMPLETION_MARKERS) and not (
+            _is_skipped(line)
+        ):
+            self._completed += 1
+            self._emit(
+                UpdatePhase.INSTALLING, self._completed / max(self._total_apps, 1)
+            )
 
 
 class FlatpakUpdater(BaseUpdater):
@@ -31,14 +154,23 @@ class FlatpakUpdater(BaseUpdater):
 
     @property
     def name(self) -> str:
+        """Display name for this updater."""
         return "Flatpak Apps"
 
     async def check_available(self) -> bool:
-        """Check if Flatpak is available."""
+        """Check if Flatpak is available.
+
+        Returns:
+            True when flatpak is on PATH.
+        """
         return command_on_path("flatpak")
 
     async def check_updates(self) -> list[Package]:
-        """Check for available Flatpak updates."""
+        """Check for available Flatpak updates.
+
+        Returns:
+            Pending packages; empty when none are found or Flatpak is missing.
+        """
         packages: list[Package] = []
 
         try:
@@ -53,27 +185,23 @@ class FlatpakUpdater(BaseUpdater):
 
             for line in stdout.decode().splitlines():
                 # Skip technical entries
-                if any(skip in line for skip in FLATPAK_SKIP_PATTERNS):
+                if _is_skipped(line):
                     continue
 
                 parts = line.split("\t")
-                if len(parts) >= 2:
-                    name = parts[0].strip()
-                    display_name = clean_flatpak_ref(name)
-                    branch = parts[1].strip() if len(parts) > 1 else ""
-
+                if len(parts) >= _REMOTE_LS_FIELDS:
                     packages.append(
                         Package(
-                            name=display_name,
-                            new_version=branch,
+                            name=clean_flatpak_ref(parts[0].strip()),
+                            new_version=parts[1].strip(),
                         )
                     )
-
         except FileNotFoundError:
             return []  # Package manager not installed
-        except Exception as e:
+        except (OSError, UnicodeDecodeError) as e:
             if self._logger:
                 self._logger.log(f"Error checking updates: {e}")
+            return []
 
         return packages
 
@@ -83,146 +211,65 @@ class FlatpakUpdater(BaseUpdater):
     ) -> tuple[list[Package], bool, str]:
         """Run flatpak update command.
 
-        Flatpak uses carriage returns for in-place progress updates,
-        so we use read_process_lines which handles both \\n and \\r.
+        Returns:
+            Tuple of (packages, success, error message).
         """
-        packages: list[Package] = []
-        collected_output: list[str] = []
-        error_msg = ""
-
         try:
-            # Disable Flatpak's interactive progress bar to get cleaner output
-            env = os.environ.copy()
-            # FLATPAK_TTY_MODE=none disables the progress bar
-            env["FLATPAK_TTY_MODE"] = "none"
-
-            self._process = await asyncio.create_subprocess_exec(
-                "flatpak",
-                "update",
-                "-y",
-                "--noninteractive",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-                env=env,
-            )
-
-            stdout = self._process.stdout
-            if not stdout:
-                return [], False, "Failed to create subprocess stdout pipe"
-
-            total_apps = 0
-            completed = 0
-            current_app = ""
-            last_progress_report = 0.0
-
-            async for line in read_process_lines(stdout):
-                # Log all lines for final parsing
-                collected_output.append(line)
-                if self._logger:
-                    self._logger.log(line)
-
-                # Check for "Nothing to do"
-                if "Nothing to do" in line:
-                    report(
-                        UpdateProgress(
-                            phase=UpdatePhase.COMPLETE,
-                            progress=1.0,
-                            message="Already up to date",
-                        )
-                    )
-                    await self._process.wait()
-                    return [], True, ""
-
-                # Count total from numbered list (skip runtimes)
-                numbered_match = re.match(r"^\s*(\d+)\.\s+(\S+)", line)
-                if numbered_match:
-                    app_ref = numbered_match.group(2)
-                    if not any(skip in app_ref for skip in FLATPAK_SKIP_PATTERNS):
-                        total_apps += 1
-
-                # Parse download progress - multiple patterns
-                download_match = re.search(r"(\d+)\s*%", line)
-                if download_match:
-                    pct = int(download_match.group(1))
-
-                    # Try to extract current app name
-                    app_match = re.search(r"(?:Downloading|Fetching)\s+(\S+)", line)
-                    if app_match:
-                        current_app = clean_flatpak_ref(app_match.group(1))
-
-                    # Calculate overall progress
-                    if total_apps > 0:
-                        app_progress = pct / 100.0
-                        progress = (completed + app_progress) / total_apps
-                    else:
-                        progress = pct / 100.0
-
-                    if progress > last_progress_report + 0.01:
-                        last_progress_report = progress
-                        report(
-                            UpdateProgress(
-                                phase=UpdatePhase.DOWNLOADING,
-                                progress=progress,
-                                total_packages=total_apps,
-                                completed_packages=completed,
-                                current_package=current_app,
-                            )
-                        )
-
-                # Detect installation/updating actions
-                action_match = re.search(
-                    r"(?:Installing|Updating|Deploying)\s+(\S+)", line
-                )
-                if action_match:
-                    app_ref = action_match.group(1)
-                    if not any(skip in app_ref for skip in FLATPAK_SKIP_PATTERNS):
-                        current_app = clean_flatpak_ref(app_ref)
-                        progress = (completed + 0.5) / max(total_apps, 1)
-                        report(
-                            UpdateProgress(
-                                phase=UpdatePhase.INSTALLING,
-                                progress=progress,
-                                total_packages=total_apps,
-                                completed_packages=completed,
-                                current_package=current_app,
-                            )
-                        )
-
-                # Count completions
-                if any(
-                    marker in line.lower()
-                    for marker in ["done", "installed", "updated"]
-                ) and not any(skip in line for skip in FLATPAK_SKIP_PATTERNS):
-                    completed += 1
-                    report(
-                        UpdateProgress(
-                            phase=UpdatePhase.INSTALLING,
-                            progress=completed / max(total_apps, 1),
-                            total_packages=total_apps,
-                            completed_packages=completed,
-                            current_package=current_app,
-                        )
-                    )
-
-            await self._process.wait()
-
-            if self._process.returncode != 0:
-                for line in reversed(collected_output):
-                    if "error" in line.lower():
-                        error_msg = line
-                        break
-                if not error_msg:
-                    error_msg = "flatpak update failed"
-                return [], False, error_msg
-
-            # Parse final package list
-            full_output = "\n".join(collected_output)
-            packages = parse_flatpak_output(full_output)
-
-            return packages, True, ""
-
-        except Exception as e:
-            error_msg = str(e)
+            outcome = await self._stream_update(report)
+        except OSError as e:
             if self._logger:
                 self._logger.log(f"Error: {e}")
+            return [], False, str(e)
+        return outcome
+
+    async def _stream_update(
+        self,
+        report: ProgressCallback,
+    ) -> tuple[list[Package], bool, str]:
+        r"""Run ``flatpak update -y`` and track its output.
+
+        Flatpak uses carriage returns for in-place progress updates,
+        so we use read_process_lines which handles both \n and \r.
+
+
+        Returns:
+            Tuple of (packages, success, error message).
+        """
+        self._process = await asyncio.create_subprocess_exec(
+            "flatpak",
+            "update",
+            "-y",
+            "--noninteractive",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            env=_no_progress_bar_env(),
+        )
+        stdout = self._process.stdout
+        if not stdout:
+            return [], False, "Failed to create subprocess stdout pipe"
+
+        progress = _UpgradeProgress(report)
+        collected_output: list[str] = []
+        async for line in read_process_lines(stdout):
+            # Log all lines for final parsing
+            collected_output.append(line)
+            if self._logger:
+                self._logger.log(line)
+            if progress.handle(line):
+                await self._process.wait()
+                return [], True, ""
+
+        await self._process.wait()
+        if self._process.returncode != 0:
+            error_msg = next(
+                (
+                    line
+                    for line in reversed(collected_output)
+                    if "error" in line.lower()
+                ),
+                "flatpak update failed",
+            )
             return [], False, error_msg
+
+        # Parse final package list
+        return parse_flatpak_output("\n".join(collected_output)), True, ""

@@ -3,7 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from sysupdate.updaters.apt_cache import PackageInfo
-from sysupdate.updaters.apt_parallel import run_parallel_apt_update
+from sysupdate.updaters.apt_parallel import AptStepRunners, run_parallel_apt_update
 from sysupdate.updaters.aria2_downloader import DownloadResult
 from sysupdate.updaters.base import UpdatePhase, UpdateResult
 
@@ -36,10 +36,12 @@ class TestRunParallelAptUpdate:
         progress_reports = []
 
         result = await run_parallel_apt_update(
-            run_apt_update=run_apt_update,
-            run_apt_install_from_cache=run_apt_install,
-            run_sequential_update=run_sequential,
-            callback=lambda p: progress_reports.append(p),
+            runners=AptStepRunners(
+                update=run_apt_update,
+                install_from_cache=run_apt_install,
+                sequential=run_sequential,
+            ),
+            callback=progress_reports.append,
         )
 
         assert result.success is False
@@ -60,16 +62,18 @@ class TestRunParallelAptUpdate:
             side_effect=RuntimeError("python3-apt not available"),
         ):
             result = await run_parallel_apt_update(
-                run_apt_update=run_apt_update,
-                run_apt_install_from_cache=run_apt_install,
-                run_sequential_update=run_sequential,
+                runners=AptStepRunners(
+                    update=run_apt_update,
+                    install_from_cache=run_apt_install,
+                    sequential=run_sequential,
+                ),
             )
 
         assert result is sequential_result
         run_sequential.assert_awaited_once()
 
     async def test_no_packages_returns_success(self):
-        """Test that when no packages need upgrading, success is returned immediately."""
+        """Test that with no packages to upgrade, success is returned immediately."""
         run_apt_update = AsyncMock(return_value=True)
         run_apt_install = AsyncMock()
         run_sequential = AsyncMock()
@@ -79,22 +83,28 @@ class TestRunParallelAptUpdate:
 
         progress_reports = []
 
-        with patch(
-            "sysupdate.updaters.apt_parallel.AptCacheWrapper",
-            return_value=mock_cache,
+        with (
+            patch(
+                "sysupdate.updaters.apt_parallel.AptCacheWrapper",
+                return_value=mock_cache,
+            ),
+            patch("asyncio.to_thread", new_callable=AsyncMock, return_value=[]),
         ):
-            with patch("asyncio.to_thread", new_callable=AsyncMock, return_value=[]):
-                result = await run_parallel_apt_update(
-                    run_apt_update=run_apt_update,
-                    run_apt_install_from_cache=run_apt_install,
-                    run_sequential_update=run_sequential,
-                    callback=lambda p: progress_reports.append(p),
-                )
+            result = await run_parallel_apt_update(
+                runners=AptStepRunners(
+                    update=run_apt_update,
+                    install_from_cache=run_apt_install,
+                    sequential=run_sequential,
+                ),
+                callback=progress_reports.append,
+            )
 
         assert result.success is True
         assert result.packages == []
         # Should have a COMPLETE phase report
-        complete_reports = [r for r in progress_reports if r.phase == UpdatePhase.COMPLETE]
+        complete_reports = [
+            r for r in progress_reports if r.phase == UpdatePhase.COMPLETE
+        ]
         assert len(complete_reports) >= 1
 
     async def test_dry_run_returns_packages_without_installing(self):
@@ -110,22 +120,26 @@ class TestRunParallelAptUpdate:
 
         progress_reports = []
 
-        with patch(
-            "sysupdate.updaters.apt_parallel.AptCacheWrapper",
-            return_value=mock_cache,
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.updaters.apt_parallel.AptCacheWrapper",
+                return_value=mock_cache,
+            ),
+            patch(
                 "asyncio.to_thread",
                 new_callable=AsyncMock,
                 return_value=package_infos,
-            ):
-                result = await run_parallel_apt_update(
-                    run_apt_update=run_apt_update,
-                    run_apt_install_from_cache=run_apt_install,
-                    run_sequential_update=run_sequential,
-                    callback=lambda p: progress_reports.append(p),
-                    dry_run=True,
-                )
+            ),
+        ):
+            result = await run_parallel_apt_update(
+                runners=AptStepRunners(
+                    update=run_apt_update,
+                    install_from_cache=run_apt_install,
+                    sequential=run_sequential,
+                ),
+                callback=progress_reports.append,
+                dry_run=True,
+            )
 
         assert result.success is True
         assert len(result.packages) == 2
@@ -146,30 +160,32 @@ class TestRunParallelAptUpdate:
         mock_cache = MagicMock()
         mock_cache.get_upgradable_packages.return_value = package_infos
 
-        download_result = DownloadResult(
-            success=False, error_message="Network error"
-        )
+        download_result = DownloadResult(success=False, error_message="Network error")
         mock_downloader = MagicMock()
         mock_downloader.download_packages = AsyncMock(return_value=download_result)
 
-        with patch(
-            "sysupdate.updaters.apt_parallel.AptCacheWrapper",
-            return_value=mock_cache,
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.updaters.apt_parallel.AptCacheWrapper",
+                return_value=mock_cache,
+            ),
+            patch(
                 "asyncio.to_thread",
                 new_callable=AsyncMock,
                 return_value=package_infos,
-            ):
-                with patch(
-                    "sysupdate.updaters.apt_parallel.Aria2Downloader",
-                    return_value=mock_downloader,
-                ):
-                    result = await run_parallel_apt_update(
-                        run_apt_update=run_apt_update,
-                        run_apt_install_from_cache=run_apt_install,
-                        run_sequential_update=run_sequential,
-                    )
+            ),
+            patch(
+                "sysupdate.updaters.apt_parallel.Aria2Downloader",
+                return_value=mock_downloader,
+            ),
+        ):
+            result = await run_parallel_apt_update(
+                runners=AptStepRunners(
+                    update=run_apt_update,
+                    install_from_cache=run_apt_install,
+                    sequential=run_sequential,
+                ),
+            )
 
         assert result is sequential_result
         run_sequential.assert_awaited_once()
@@ -187,32 +203,40 @@ class TestRunParallelAptUpdate:
 
         download_result = DownloadResult(
             success=True,
-            downloaded_files=["pkg-0_2.0_amd64.deb", "pkg-1_2.1_amd64.deb", "pkg-2_2.2_amd64.deb"],
+            downloaded_files=[
+                "pkg-0_2.0_amd64.deb",
+                "pkg-1_2.1_amd64.deb",
+                "pkg-2_2.2_amd64.deb",
+            ],
         )
         mock_downloader = MagicMock()
         mock_downloader.download_packages = AsyncMock(return_value=download_result)
 
         progress_reports = []
 
-        with patch(
-            "sysupdate.updaters.apt_parallel.AptCacheWrapper",
-            return_value=mock_cache,
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.updaters.apt_parallel.AptCacheWrapper",
+                return_value=mock_cache,
+            ),
+            patch(
                 "asyncio.to_thread",
                 new_callable=AsyncMock,
                 return_value=package_infos,
-            ):
-                with patch(
-                    "sysupdate.updaters.apt_parallel.Aria2Downloader",
-                    return_value=mock_downloader,
-                ):
-                    result = await run_parallel_apt_update(
-                        run_apt_update=run_apt_update,
-                        run_apt_install_from_cache=run_apt_install,
-                        run_sequential_update=run_sequential,
-                        callback=lambda p: progress_reports.append(p),
-                    )
+            ),
+            patch(
+                "sysupdate.updaters.apt_parallel.Aria2Downloader",
+                return_value=mock_downloader,
+            ),
+        ):
+            result = await run_parallel_apt_update(
+                runners=AptStepRunners(
+                    update=run_apt_update,
+                    install_from_cache=run_apt_install,
+                    sequential=run_sequential,
+                ),
+                callback=progress_reports.append,
+            )
 
         assert result.success is True
         assert len(result.packages) == 3
@@ -247,25 +271,29 @@ class TestRunParallelAptUpdate:
 
         progress_reports = []
 
-        with patch(
-            "sysupdate.updaters.apt_parallel.AptCacheWrapper",
-            return_value=mock_cache,
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.updaters.apt_parallel.AptCacheWrapper",
+                return_value=mock_cache,
+            ),
+            patch(
                 "asyncio.to_thread",
                 new_callable=AsyncMock,
                 return_value=package_infos,
-            ):
-                with patch(
-                    "sysupdate.updaters.apt_parallel.Aria2Downloader",
-                    return_value=mock_downloader,
-                ):
-                    result = await run_parallel_apt_update(
-                        run_apt_update=run_apt_update,
-                        run_apt_install_from_cache=run_apt_install,
-                        run_sequential_update=run_sequential,
-                        callback=lambda p: progress_reports.append(p),
-                    )
+            ),
+            patch(
+                "sysupdate.updaters.apt_parallel.Aria2Downloader",
+                return_value=mock_downloader,
+            ),
+        ):
+            result = await run_parallel_apt_update(
+                runners=AptStepRunners(
+                    update=run_apt_update,
+                    install_from_cache=run_apt_install,
+                    sequential=run_sequential,
+                ),
+                callback=progress_reports.append,
+            )
 
         assert result.success is False
         assert "dpkg error" in result.error_message
@@ -282,14 +310,18 @@ class TestRunParallelAptUpdate:
         progress_reports = []
 
         await run_parallel_apt_update(
-            run_apt_update=run_apt_update,
-            run_apt_install_from_cache=run_apt_install,
-            run_sequential_update=run_sequential,
-            callback=lambda p: progress_reports.append(p),
+            runners=AptStepRunners(
+                update=run_apt_update,
+                install_from_cache=run_apt_install,
+                sequential=run_sequential,
+            ),
+            callback=progress_reports.append,
         )
 
         # The initial CHECKING report should be at 0%
-        checking_reports = [r for r in progress_reports if r.phase == UpdatePhase.CHECKING]
+        checking_reports = [
+            r for r in progress_reports if r.phase == UpdatePhase.CHECKING
+        ]
         assert len(checking_reports) >= 1
         assert checking_reports[0].progress == 0.0
 
@@ -300,9 +332,11 @@ class TestRunParallelAptUpdate:
         run_sequential = AsyncMock()
 
         result = await run_parallel_apt_update(
-            run_apt_update=run_apt_update,
-            run_apt_install_from_cache=run_apt_install,
-            run_sequential_update=run_sequential,
+            runners=AptStepRunners(
+                update=run_apt_update,
+                install_from_cache=run_apt_install,
+                sequential=run_sequential,
+            ),
             callback=None,
         )
 
@@ -317,10 +351,12 @@ class TestRunParallelAptUpdate:
         progress_reports = []
 
         result = await run_parallel_apt_update(
-            run_apt_update=run_apt_update,
-            run_apt_install_from_cache=run_apt_install,
-            run_sequential_update=run_sequential,
-            callback=lambda p: progress_reports.append(p),
+            runners=AptStepRunners(
+                update=run_apt_update,
+                install_from_cache=run_apt_install,
+                sequential=run_sequential,
+            ),
+            callback=progress_reports.append,
         )
 
         assert result.success is False
@@ -334,9 +370,11 @@ class TestRunParallelAptUpdate:
         run_sequential = AsyncMock()
 
         result = await run_parallel_apt_update(
-            run_apt_update=run_apt_update,
-            run_apt_install_from_cache=run_apt_install,
-            run_sequential_update=run_sequential,
+            runners=AptStepRunners(
+                update=run_apt_update,
+                install_from_cache=run_apt_install,
+                sequential=run_sequential,
+            ),
         )
 
         assert result.end_time is not None
@@ -358,25 +396,29 @@ class TestRunParallelAptUpdate:
 
         mock_logger = MagicMock()
 
-        with patch(
-            "sysupdate.updaters.apt_parallel.AptCacheWrapper",
-            return_value=mock_cache,
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.updaters.apt_parallel.AptCacheWrapper",
+                return_value=mock_cache,
+            ),
+            patch(
                 "asyncio.to_thread",
                 new_callable=AsyncMock,
                 return_value=package_infos,
-            ):
-                with patch(
-                    "sysupdate.updaters.apt_parallel.Aria2Downloader",
-                    return_value=mock_downloader,
-                ):
-                    await run_parallel_apt_update(
-                        run_apt_update=run_apt_update,
-                        run_apt_install_from_cache=run_apt_install,
-                        run_sequential_update=run_sequential,
-                        logger=mock_logger,
-                    )
+            ),
+            patch(
+                "sysupdate.updaters.apt_parallel.Aria2Downloader",
+                return_value=mock_downloader,
+            ),
+        ):
+            await run_parallel_apt_update(
+                runners=AptStepRunners(
+                    update=run_apt_update,
+                    install_from_cache=run_apt_install,
+                    sequential=run_sequential,
+                ),
+                update_logger=mock_logger,
+            )
 
         mock_logger.log.assert_called()
         logged_message = mock_logger.log.call_args[0][0]

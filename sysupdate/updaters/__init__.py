@@ -12,17 +12,17 @@ from .pacman import PacmanUpdater
 from .snap import SnapUpdater
 
 __all__ = [
-    "BaseUpdater",
-    "Package",
-    "UpdateResult",
-    "UpdaterProtocol",
     "AptUpdater",
-    "FlatpakUpdater",
-    "SnapUpdater",
-    "DnfUpdater",
-    "PacmanUpdater",
-    "CliToolUpdater",
     "AurUpdater",
+    "BaseUpdater",
+    "CliToolUpdater",
+    "DnfUpdater",
+    "FlatpakUpdater",
     "MiseUpdater",
     "OmarchyMigrateUpdater",
+    "Package",
+    "PacmanUpdater",
+    "SnapUpdater",
+    "UpdateResult",
+    "UpdaterProtocol",
 ]

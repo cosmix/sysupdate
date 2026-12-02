@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeAlias
 
 # Shared path constants for APT cache directories
 APT_ARCHIVES_DIR = Path("/var/cache/apt/archives")
@@ -19,6 +19,10 @@ try:
 except ImportError:
     APT_AVAILABLE = False
     apt = None  # type: ignore[assignment]
+
+# python3-apt ships no type stubs, so its cache and package objects are untyped.
+AptCache: TypeAlias = Any
+AptPackage: TypeAlias = Any
 
 
 @dataclass
@@ -54,11 +58,16 @@ class AptCacheWrapper:
 
     def __init__(self) -> None:
         if not APT_AVAILABLE:
-            raise RuntimeError("python3-apt is not available")
-        self._cache: Any = None
+            msg = "python3-apt is not available"
+            raise RuntimeError(msg)
+        self._cache: AptCache | None = None
 
-    def _get_cache(self) -> Any:
-        """Get or create the APT cache."""
+    def _get_cache(self) -> AptCache:
+        """Get or create the APT cache.
+
+        Returns:
+            The shared apt.Cache instance, created on first use.
+        """
         if self._cache is None:
             self._cache = apt.Cache()  # type: ignore[union-attr]
         return self._cache
@@ -68,70 +77,70 @@ class AptCacheWrapper:
 
         Returns:
             List of PackageInfo objects for packages that can be upgraded.
+
         """
         cache = self._get_cache()
         cache.upgrade(dist_upgrade=True)
 
         packages: list[PackageInfo] = []
         for pkg in cache.get_changes():
-            if not pkg.marked_upgrade and not pkg.marked_install:
-                continue
-
-            candidate = pkg.candidate
-            if candidate is None:
-                continue
-
-            # Get all URIs from configured mirrors
-            uris: list[str] = []
-            try:
-                for uri in candidate.uris:
-                    if uri:
-                        uris.append(uri)
-            except (AttributeError, TypeError):
-                # Some packages may not have URIs available
-                continue
-
-            if not uris:
-                continue
-
-            # Get hash values (prefer SHA256)
-            sha256 = ""
-            sha1 = ""
-            md5 = ""
-            try:
-                sha256 = candidate.sha256 or ""
-                sha1 = candidate.sha1 or ""
-                md5 = candidate.md5 or ""
-            except (AttributeError, TypeError):
-                pass  # Hash attributes may be unavailable for some packages
-
-            # Get old version if upgrading
-            old_version = ""
-            if pkg.installed:
-                old_version = pkg.installed.version
-
-            # Get filename from first URI
-            filename = ""
-            if uris:
-                filename = Path(uris[0]).name
-
-            packages.append(
-                PackageInfo(
-                    name=pkg.shortname,
-                    version=candidate.version,
-                    old_version=old_version,
-                    uris=uris,
-                    filename=filename,
-                    size=candidate.size,
-                    sha256=sha256,
-                    sha1=sha1,
-                    md5=md5,
-                )
-            )
-
+            info = self._package_info(pkg)
+            if info is not None:
+                packages.append(info)
         return packages
+
+    @staticmethod
+    def _package_info(pkg: AptPackage) -> PackageInfo | None:
+        """Build a PackageInfo for a package marked for upgrade or install.
+
+        Returns:
+            PackageInfo, or None when the package has no usable candidate.
+        """
+        if not pkg.marked_upgrade and not pkg.marked_install:
+            return None
+
+        candidate = pkg.candidate
+        if candidate is None:
+            return None
+
+        # Get all URIs from configured mirrors
+        try:
+            uris = [uri for uri in candidate.uris if uri]
+        except (AttributeError, TypeError):
+            # Some packages may not have URIs available
+            return None
+        if not uris:
+            return None
+
+        # Get hash values (prefer SHA256)
+        sha256 = sha1 = md5 = ""
+        try:
+            sha256 = candidate.sha256 or ""
+            sha1 = candidate.sha1 or ""
+            md5 = candidate.md5 or ""
+        except (AttributeError, TypeError):
+            pass  # Hash attributes may be unavailable for some packages
+
+        # Get old version if upgrading
+        old_version = pkg.installed.version if pkg.installed else ""
+
+        return PackageInfo(
+            name=pkg.shortname,
+            version=candidate.version,
+            old_version=old_version,
+            uris=uris,
+            filename=Path(uris[0]).name,
+            size=candidate.size,
+            sha256=sha256,
+            sha1=sha1,
+            md5=md5,
+        )
 
 
 def is_apt_available() -> bool:
-    """Check if python3-apt is available."""
+    """Check if python3-apt is available.
+
+    Returns:
+        True when python3-apt imported successfully.
+    """
     return APT_AVAILABLE

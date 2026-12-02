@@ -66,7 +66,9 @@ class TestMise:
         procs = [fake_proc(OUTDATED), fake_proc("installed\n")]
         with patch("asyncio.create_subprocess_exec", side_effect=procs) as ex:
             pkgs, ok, err = await updater._do_upgrade(lambda _: None)
-        assert ok and err == "" and [p.name for p in pkgs] == ["node", "python"]
+        assert ok
+        assert err == ""
+        assert [p.name for p in pkgs] == ["node", "python"]
         assert ex.call_args_list[1].args == ("mise", "upgrade")
 
     async def test_upgrade_failure(self, updater):

@@ -3,7 +3,8 @@
 import asyncio
 import re
 
-from ..utils import command_on_path
+from sysupdate.utils import command_on_path
+
 from .base import (
     BaseUpdater,
     Package,
@@ -13,6 +14,225 @@ from .base import (
     UpdateProgress,
     read_process_lines,
 )
+
+# A check-update line has name.arch, version and repository.
+_CHECK_UPDATE_FIELDS = 3
+# A "list installed" line has at least name.arch and version.
+_INSTALLED_FIELDS = 2
+
+# Progress allocation within the upgrade: downloads fill 10%-50%, installs 50%-100%.
+_FOUND_PROGRESS = 0.05
+_DOWNLOAD_START = 0.1
+_DOWNLOAD_SPAN = 0.4
+_INSTALL_START = 0.5
+# Minimum progress step worth reporting while downloading.
+_DOWNLOAD_REPORT_STEP = 0.01
+
+_DOWNLOAD_LINE = re.compile(r"\((\d+)/(\d+)\):\s*(\S+)\s+(\d+)\s*%")
+_COMPLETED_LINE = re.compile(r"^(Upgraded|Installed):\s+(\S+)")
+_NAME_BEFORE_VERSION = re.compile(r"^(.+?)-[0-9]")
+
+
+def _parse_check_update(output: str) -> list[Package]:
+    """Parse ``dnf check-update`` output (``package.arch  version  repository``).
+
+    Returns:
+        Packages listed in the check-update output.
+    """
+    packages: list[Package] = []
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        # Skip informational lines (last metadata check, etc.)
+        if "Last metadata expiration" in line or "Metadata cache created" in line:
+            continue
+
+        parts = line.split()
+        if len(parts) >= _CHECK_UPDATE_FIELDS:
+            # Package name may include arch suffix like "package.x86_64"
+            packages.append(
+                Package(name=parts[0].strip(), new_version=parts[1].strip())
+            )
+    return packages
+
+
+def _parse_installed(output: str, package_names: list[str]) -> dict[str, str]:
+    """Parse ``dnf list installed`` output into versions of ``package_names``.
+
+    Returns:
+        Mapping of package name to installed version.
+    """
+    full_names = set(package_names)
+    base_names = {pkg.split(".")[0] for pkg in package_names}
+    versions: dict[str, str] = {}
+
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        # Skip informational lines
+        if "Installed Packages" in line or "Last metadata" in line:
+            continue
+
+        parts = line.split()
+        if len(parts) >= _INSTALLED_FIELDS:
+            name = parts[0].strip()
+            # Match against the full name (with arch suffix) or base name
+            if name in full_names or name.split(".")[0] in base_names:
+                versions[name] = parts[1].strip()
+    return versions
+
+
+def _find_upgrade_error(lines: list[str], dnf_command: str) -> str:
+    """Return the last error-looking output line, or a generic message."""
+    for line in reversed(lines):
+        if "error" in line.lower() or "failed" in line.lower():
+            return line
+    return f"{dnf_command} upgrade failed"
+
+
+class _UpgradeProgress:
+    """Turns ``dnf upgrade`` output lines into progress reports and packages."""
+
+    def __init__(
+        self,
+        pending: list[Package],
+        old_versions: dict[str, str],
+        report: ProgressCallback,
+    ) -> None:
+        self.packages: list[Package] = []
+        self._pending = pending
+        self._old_versions = old_versions
+        self._report = report
+        self._total_packages = len(pending)
+        self._completed = 0
+        self._current_package = ""
+        self._last_progress = 0.0
+        self._downloading = False
+
+    def handle(self, line: str) -> bool:
+        """Process one output line.
+
+        Returns:
+            True when dnf reported there is nothing to do.
+
+        """
+        if "Nothing to do" in line:
+            self._report(
+                UpdateProgress(
+                    phase=UpdatePhase.COMPLETE,
+                    progress=1.0,
+                    message="All packages up to date",
+                )
+            )
+            return True
+
+        # Detect phase transitions
+        if "Downloading Packages:" in line:
+            self._downloading = True
+            self._report(
+                UpdateProgress(
+                    phase=UpdatePhase.DOWNLOADING,
+                    progress=_DOWNLOAD_START,
+                    message="Downloading packages...",
+                )
+            )
+        elif "Installing:" in line or "Upgrading:" in line:
+            self._downloading = False
+            self._report(
+                UpdateProgress(
+                    phase=UpdatePhase.INSTALLING,
+                    progress=_INSTALL_START,
+                    message="Installing packages...",
+                )
+            )
+        else:
+            self._on_download_line(line)
+            self._on_completed_line(line)
+        return False
+
+    def _on_download_line(self, line: str) -> None:
+        """Report download progress for ``(n/m): file  pct%`` lines."""
+        match = _DOWNLOAD_LINE.search(line)
+        if not match or not self._downloading:
+            return
+        current_idx = int(match.group(1))
+        total_idx = int(match.group(2))
+        pct = int(match.group(4))
+
+        # Extract package name from filename
+        name_match = _NAME_BEFORE_VERSION.match(match.group(3))
+        if name_match:
+            self._current_package = name_match.group(1)
+
+        fraction = (current_idx - 1 + pct / 100.0) / max(total_idx, 1)
+        progress = _DOWNLOAD_START + fraction * _DOWNLOAD_SPAN
+        if progress > self._last_progress + _DOWNLOAD_REPORT_STEP:
+            self._last_progress = progress
+            self._report(
+                UpdateProgress(
+                    phase=UpdatePhase.DOWNLOADING,
+                    progress=progress,
+                    total_packages=self._total_packages,
+                    completed_packages=self._completed,
+                    current_package=self._current_package,
+                )
+            )
+
+    def _find_pending(self, pkg_name: str) -> Package | None:
+        """Find the pending package a completion line refers to.
+
+        Returns:
+            The matching pending Package, or None when none matches.
+        """
+        return next(
+            (
+                p
+                for p in self._pending
+                if p.name.startswith(pkg_name) or pkg_name in p.name
+            ),
+            None,
+        )
+
+    def _on_completed_line(self, line: str) -> None:
+        """Record a package from an ``Upgraded:`` / ``Installed:`` line."""
+        match = _COMPLETED_LINE.search(line)
+        if not match:
+            return
+        full_name = match.group(2)
+        name_match = _NAME_BEFORE_VERSION.match(full_name)
+        matched_pkg = self._find_pending(
+            name_match.group(1) if name_match else full_name
+        )
+        if matched_pkg is None:
+            return
+
+        self._completed += 1
+        self._current_package = matched_pkg.name
+        self.packages.append(
+            Package(
+                name=matched_pkg.name,
+                old_version=self._old_versions.get(matched_pkg.name, ""),
+                new_version=matched_pkg.new_version,
+                status=PackageStatus.COMPLETE,
+            )
+        )
+        progress = _INSTALL_START + (self._completed / max(self._total_packages, 1)) * (
+            1.0 - _INSTALL_START
+        )
+        self._last_progress = max(self._last_progress, progress)
+        self._report(
+            UpdateProgress(
+                phase=UpdatePhase.INSTALLING,
+                progress=progress,
+                total_packages=self._total_packages,
+                completed_packages=self._completed,
+                current_package=self._current_package,
+            )
+        )
 
 
 class DnfUpdater(BaseUpdater):
@@ -24,10 +244,15 @@ class DnfUpdater(BaseUpdater):
 
     @property
     def name(self) -> str:
+        """Display name for this updater."""
         return "DNF Packages"
 
     async def check_available(self) -> bool:
-        """Check if DNF is available (prefers dnf5 over dnf)."""
+        """Check if DNF is available (prefers dnf5 over dnf).
+
+        Returns:
+            True when dnf5 or dnf is installed.
+        """
         if command_on_path("dnf5"):
             self._dnf_command = "dnf5"
             return True
@@ -37,9 +262,11 @@ class DnfUpdater(BaseUpdater):
         return False
 
     async def check_updates(self) -> list[Package]:
-        """Check for available DNF updates using dnf check-update."""
-        packages: list[Package] = []
+        """Check for available DNF updates using dnf check-update.
 
+        Returns:
+            Pending packages; empty when none are found or DNF is missing.
+        """
         try:
             proc = await asyncio.create_subprocess_exec(
                 self._dnf_command,
@@ -53,47 +280,21 @@ class DnfUpdater(BaseUpdater):
             # Both are "success" states for our purposes
             if proc.returncode not in (0, 100):
                 return []
-
-            # Parse output format: package.arch    version    repository
-            # Skip blank lines and header-like content
-            for line in stdout.decode().splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-
-                # Skip informational lines (last metadata check, etc.)
-                if (
-                    "Last metadata expiration" in line
-                    or "Metadata cache created" in line
-                ):
-                    continue
-
-                parts = line.split()
-                # Valid update line has at least 3 parts: name.arch, version, repo
-                if len(parts) >= 3:
-                    # Package name may include arch suffix like "package.x86_64"
-                    name = parts[0].strip()
-                    version = parts[1].strip()
-
-                    packages.append(
-                        Package(
-                            name=name,
-                            new_version=version,
-                        )
-                    )
-
+            packages = _parse_check_update(stdout.decode())
         except FileNotFoundError:
             return []  # Package manager not installed
-        except Exception as e:
+        except (OSError, UnicodeDecodeError) as e:
             if self._logger:
                 self._logger.log(f"Error checking updates: {e}")
-
+            return []
         return packages
 
     async def _get_current_versions(self, package_names: list[str]) -> dict[str, str]:
-        """Get current installed versions for packages via dnf list installed."""
-        versions: dict[str, str] = {}
+        """Get current installed versions for packages via dnf list installed.
 
+        Returns:
+            Mapping of package name to installed version; empty when DNF is missing.
+        """
         try:
             proc = await asyncio.create_subprocess_exec(
                 self._dnf_command,
@@ -103,46 +304,24 @@ class DnfUpdater(BaseUpdater):
                 stderr=asyncio.subprocess.PIPE,
             )
             stdout, _ = await proc.communicate()
-
-            # Build a set of base names (without arch) for O(1) lookup
-            base_names: set[str] = set()
-            full_names: set[str] = set(package_names)
-            for pkg in package_names:
-                base_names.add(pkg.split(".")[0])
-
-            for line in stdout.decode().splitlines():
-                line = line.strip()
-                if not line:
-                    continue
-
-                # Skip informational lines
-                if "Installed Packages" in line or "Last metadata" in line:
-                    continue
-
-                parts = line.split()
-                if len(parts) >= 2:
-                    name = parts[0].strip()
-                    # Match against the full name (with arch suffix) or base name
-                    name_base = name.split(".")[0]
-                    if name in full_names or name_base in base_names:
-                        versions[name] = parts[1].strip()
+            versions = _parse_installed(stdout.decode(), package_names)
         except FileNotFoundError:
             return {}  # Package manager not installed
-        except Exception as e:
+        except (OSError, UnicodeDecodeError) as e:
             if self._logger:
                 self._logger.log(f"Error getting current versions: {e}")
-
+            return {}
         return versions
 
     async def _do_upgrade(
         self,
         report: ProgressCallback,
     ) -> tuple[list[Package], bool, str]:
-        """Run dnf upgrade command."""
-        packages: list[Package] = []
-        collected_output: list[str] = []
-        error_msg = ""
+        """Run dnf upgrade command.
 
+        Returns:
+            Tuple of (packages, success, error message).
+        """
         try:
             # First check what updates are available
             pending = await self.check_updates()
@@ -156,170 +335,57 @@ class DnfUpdater(BaseUpdater):
                 )
                 return [], True, ""
 
-            total_packages = len(pending)
-            package_names = [p.name for p in pending]
-
             # Report progress after finding updates (still in checking phase)
             report(
                 UpdateProgress(
                     phase=UpdatePhase.CHECKING,
-                    progress=0.05,
-                    message=f"Found {total_packages} update(s)",
+                    progress=_FOUND_PROGRESS,
+                    message=f"Found {len(pending)} update(s)",
                 )
             )
 
             # Get current versions before update
-            old_versions = await self._get_current_versions(package_names)
-
-            self._process = await asyncio.create_subprocess_exec(
-                self._dnf_command,
-                "upgrade",
-                "-y",
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.STDOUT,
-            )
-
-            stdout = self._process.stdout
-            if not stdout:
-                return [], False, "Failed to create subprocess stdout pipe"
-
-            completed = 0
-            current_package = ""
-            last_progress_report = 0.0
-            in_downloading_phase = False
-
-            # Build a dict for O(1) matching of pending packages by name prefix
-            pending_by_prefix: dict[str, Package] = {}
-            for p in pending:
-                pending_by_prefix[p.name] = p
-
-            async for line in read_process_lines(stdout):
-                collected_output.append(line)
-                if self._logger:
-                    self._logger.log(line)
-
-                # Check for "Nothing to do" message
-                if "Nothing to do" in line:
-                    report(
-                        UpdateProgress(
-                            phase=UpdatePhase.COMPLETE,
-                            progress=1.0,
-                            message="All packages up to date",
-                        )
-                    )
-                    await self._process.wait()
-                    return [], True, ""
-
-                # Detect phase transitions
-                if "Downloading Packages:" in line:
-                    in_downloading_phase = True
-                    report(
-                        UpdateProgress(
-                            phase=UpdatePhase.DOWNLOADING,
-                            progress=0.1,
-                            message="Downloading packages...",
-                        )
-                    )
-                    continue
-
-                if "Installing:" in line or "Upgrading:" in line:
-                    in_downloading_phase = False
-                    report(
-                        UpdateProgress(
-                            phase=UpdatePhase.INSTALLING,
-                            progress=0.5,
-                            message="Installing packages...",
-                        )
-                    )
-                    continue
-
-                # Parse download progress lines
-                download_match = re.search(
-                    r"\((\d+)/(\d+)\):\s*(\S+)\s+(\d+)\s*%", line
-                )
-                if download_match and in_downloading_phase:
-                    current_idx = int(download_match.group(1))
-                    total_idx = int(download_match.group(2))
-                    package_file = download_match.group(3)
-                    pct = int(download_match.group(4))
-
-                    # Extract package name from filename
-                    pkg_name_match = re.match(r"^(.+?)-[0-9]", package_file)
-                    if pkg_name_match:
-                        current_package = pkg_name_match.group(1)
-
-                    progress = (current_idx - 1 + pct / 100.0) / max(total_idx, 1)
-                    progress = 0.1 + (progress * 0.4)
-
-                    if progress > last_progress_report + 0.01:
-                        last_progress_report = progress
-                        report(
-                            UpdateProgress(
-                                phase=UpdatePhase.DOWNLOADING,
-                                progress=progress,
-                                total_packages=total_packages,
-                                completed_packages=completed,
-                                current_package=current_package,
-                            )
-                        )
-
-                # Parse completion lines
-                if line.startswith("Upgraded:") or line.startswith("Installed:"):
-                    upgraded_match = re.search(r"^(Upgraded|Installed):\s+(\S+)", line)
-                    if upgraded_match:
-                        full_name = upgraded_match.group(2)
-                        pkg_name_match = re.match(r"^(.+?)-[0-9]", full_name)
-                        if pkg_name_match:
-                            pkg_name = pkg_name_match.group(1)
-                        else:
-                            pkg_name = full_name
-
-                        # Find matching package - O(n) scan but only on completion lines
-                        matched_pkg = None
-                        for p in pending:
-                            if p.name.startswith(pkg_name) or pkg_name in p.name:
-                                matched_pkg = p
-                                break
-
-                        if matched_pkg:
-                            completed += 1
-                            current_package = matched_pkg.name
-                            old_version = old_versions.get(matched_pkg.name, "")
-                            packages.append(
-                                Package(
-                                    name=matched_pkg.name,
-                                    old_version=old_version,
-                                    new_version=matched_pkg.new_version,
-                                    status=PackageStatus.COMPLETE,
-                                )
-                            )
-                            progress = 0.5 + (completed / max(total_packages, 1)) * 0.5
-                            last_progress_report = max(last_progress_report, progress)
-                            report(
-                                UpdateProgress(
-                                    phase=UpdatePhase.INSTALLING,
-                                    progress=progress,
-                                    total_packages=total_packages,
-                                    completed_packages=completed,
-                                    current_package=current_package,
-                                )
-                            )
-
-            await self._process.wait()
-
-            if self._process.returncode != 0:
-                for line in reversed(collected_output):
-                    if "error" in line.lower() or "failed" in line.lower():
-                        error_msg = line
-                        break
-                if not error_msg:
-                    error_msg = f"{self._dnf_command} upgrade failed"
-                return [], False, error_msg
-
-            return packages, True, ""
-
-        except Exception as e:
-            error_msg = str(e)
+            old_versions = await self._get_current_versions([p.name for p in pending])
+            outcome = await self._stream_upgrade(pending, old_versions, report)
+        except OSError as e:
             if self._logger:
                 self._logger.log(f"Error: {e}")
-            return [], False, error_msg
+            return [], False, str(e)
+        return outcome
+
+    async def _stream_upgrade(
+        self,
+        pending: list[Package],
+        old_versions: dict[str, str],
+        report: ProgressCallback,
+    ) -> tuple[list[Package], bool, str]:
+        """Run ``dnf upgrade -y`` and track its output.
+
+        Returns:
+            Tuple of (packages, success, error message).
+        """
+        self._process = await asyncio.create_subprocess_exec(
+            self._dnf_command,
+            "upgrade",
+            "-y",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        stdout = self._process.stdout
+        if not stdout:
+            return [], False, "Failed to create subprocess stdout pipe"
+
+        progress = _UpgradeProgress(pending, old_versions, report)
+        collected_output: list[str] = []
+        async for line in read_process_lines(stdout):
+            collected_output.append(line)
+            if self._logger:
+                self._logger.log(line)
+            if progress.handle(line):
+                await self._process.wait()
+                return [], True, ""
+
+        await self._process.wait()
+        if self._process.returncode != 0:
+            return [], False, _find_upgrade_error(collected_output, self._dnf_command)
+        return progress.packages, True, ""

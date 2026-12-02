@@ -16,7 +16,6 @@ class TestDnfUpdater:
         """Create a DnfUpdater instance."""
         return DnfUpdater()
 
-
     async def test_check_available_dnf5_preferred(self, updater):
         """Test that dnf5 is preferred when both dnf and dnf5 exist."""
         with patch("sysupdate.updaters.dnf.command_on_path", return_value=True):
@@ -25,15 +24,16 @@ class TestDnfUpdater:
             assert result is True
             assert updater._dnf_command == "dnf5"
 
-
     async def test_check_available_dnf4_fallback(self, updater):
         """Test fallback to dnf when dnf5 doesn't exist."""
-        with patch("sysupdate.updaters.dnf.command_on_path", side_effect=lambda cmd: cmd == "dnf"):
+        with patch(
+            "sysupdate.updaters.dnf.command_on_path",
+            side_effect=lambda cmd: cmd == "dnf",
+        ):
             result = await updater.check_available()
 
             assert result is True
             assert updater._dnf_command == "dnf"
-
 
     async def test_check_available_none(self, updater):
         """Test returns False when neither dnf5 nor dnf exists."""
@@ -47,7 +47,6 @@ class TestDnfUpdater:
 
             assert result is False
 
-
     async def test_check_available_exception(self, updater):
         """Test check_available handles exceptions gracefully."""
         with patch("asyncio.create_subprocess_exec") as mock_exec:
@@ -56,7 +55,6 @@ class TestDnfUpdater:
             result = await updater.check_available()
 
             assert result is False
-
 
     async def test_check_updates_parses_output(self, updater, dnf_check_update_output):
         """Test that check_updates correctly parses dnf check-update output."""
@@ -78,8 +76,9 @@ class TestDnfUpdater:
             assert "python3.x86_64" in package_names
             assert "vim-minimal.x86_64" in package_names
 
-
-    async def test_check_updates_extracts_versions(self, updater, dnf_check_update_output):
+    async def test_check_updates_extracts_versions(
+        self, updater, dnf_check_update_output
+    ):
         """Test that package versions are correctly extracted."""
         with patch("asyncio.create_subprocess_exec") as mock_exec:
             mock_proc = AsyncMock()
@@ -96,7 +95,6 @@ class TestDnfUpdater:
             assert kernel is not None
             assert kernel.new_version == "6.6.9-200.fc39"
 
-
     async def test_check_updates_empty(self, updater, dnf_no_updates_output):
         """Test handling when no updates are available."""
         with patch("asyncio.create_subprocess_exec") as mock_exec:
@@ -111,7 +109,6 @@ class TestDnfUpdater:
 
             assert len(packages) == 0
 
-
     async def test_check_updates_handles_error(self, updater):
         """Test that check_updates handles subprocess errors gracefully."""
         with patch("asyncio.create_subprocess_exec") as mock_exec:
@@ -123,7 +120,6 @@ class TestDnfUpdater:
             packages = await updater.check_updates()
 
             assert len(packages) == 0
-
 
     async def test_run_update_dry_run(self, updater, dnf_check_update_output):
         """Test dry run doesn't execute actual upgrade."""
@@ -150,7 +146,6 @@ class TestDnfUpdater:
             # In dry run, only one subprocess call (check-update) should happen
             assert mock_exec.call_count == 1
 
-
     async def test_run_update_progress_callback(self, updater, dnf_upgrade_output):
         """Test that progress is reported through phases during update."""
         progress_updates = []
@@ -162,34 +157,43 @@ class TestDnfUpdater:
             # Mock check_updates call (returns 100 with updates)
             mock_check_proc = AsyncMock()
             mock_check_proc.returncode = 100
-            mock_check_proc.communicate = AsyncMock(return_value=(
-                b"kernel.x86_64    6.6.9-200.fc39    updates\nopenssl-libs.x86_64    1.2.3    updates\n",
-                b""
-            ))
+            mock_check_proc.communicate = AsyncMock(
+                return_value=(
+                    b"kernel.x86_64    6.6.9-200.fc39    updates\n"
+                    b"openssl-libs.x86_64    1.2.3    updates\n",
+                    b"",
+                )
+            )
 
             # Mock list installed call for old versions
             mock_list_proc = AsyncMock()
             mock_list_proc.returncode = 0
-            mock_list_proc.communicate = AsyncMock(return_value=(
-                b"Installed Packages\nkernel.x86_64    6.5.0-100.fc39    @updates\nopenssl-libs.x86_64    1.2.0    @updates\n",
-                b""
-            ))
+            mock_list_proc.communicate = AsyncMock(
+                return_value=(
+                    b"Installed Packages\n"
+                    b"kernel.x86_64    6.5.0-100.fc39    @updates\n"
+                    b"openssl-libs.x86_64    1.2.0    @updates\n",
+                    b"",
+                )
+            )
 
             # Mock upgrade process with streaming output
             mock_upgrade_proc = AsyncMock()
             mock_upgrade_proc.returncode = 0
             mock_upgrade_proc.stdout = AsyncMock()
-            mock_upgrade_proc.stdout.read = AsyncMock(side_effect=[
-                dnf_upgrade_output.encode(),
-                b""  # EOF
-            ])
+            mock_upgrade_proc.stdout.read = AsyncMock(
+                side_effect=[
+                    dnf_upgrade_output.encode(),
+                    b"",  # EOF
+                ]
+            )
             mock_upgrade_proc.wait = AsyncMock()
             mock_upgrade_proc.kill = MagicMock()
 
             mock_exec.side_effect = [
-                mock_check_proc,   # check_updates() in _do_upgrade
-                mock_list_proc,    # _get_current_versions()
-                mock_upgrade_proc  # actual upgrade subprocess
+                mock_check_proc,  # check_updates() in _do_upgrade
+                mock_list_proc,  # _get_current_versions()
+                mock_upgrade_proc,  # actual upgrade subprocess
             ]
 
             with patch.object(updater, "_logger", MagicMock()):
@@ -200,8 +204,9 @@ class TestDnfUpdater:
             # Verify we went through CHECKING phase
             assert any(p.phase == UpdatePhase.CHECKING for p in progress_updates)
 
-
-    async def test_run_update_no_updates_available(self, updater, dnf_no_updates_output):
+    async def test_run_update_no_updates_available(
+        self, updater, dnf_no_updates_output
+    ):
         """Test run_update when there are no updates available."""
         progress_updates = []
 
@@ -225,11 +230,9 @@ class TestDnfUpdater:
             # Should reach COMPLETE phase
             assert any(p.phase == UpdatePhase.COMPLETE for p in progress_updates)
 
-
     async def test_name_attribute(self, updater):
         """Test that the updater has the correct name."""
         assert updater.name == "DNF Packages"
-
 
     async def test_get_current_versions(self, updater, dnf_list_installed_output):
         """Test _get_current_versions parses installed package versions."""
@@ -248,10 +251,9 @@ class TestDnfUpdater:
             assert "kernel.x86_64" in versions
             assert versions["kernel.x86_64"] == "6.5.0-100.fc39"
 
-
     async def test_check_updates_skips_metadata_lines(self, updater):
         """Test that metadata lines are skipped in check-update output."""
-        output = """Last metadata expiration check: 0:15:42 ago on Thu Jan 11 10:00:00 2024.
+        output = """Last metadata expiration check: 0:15:42 ago on Thu Jan 11 2024.
 
 kernel.x86_64    6.6.9-200.fc39    updates
 """
