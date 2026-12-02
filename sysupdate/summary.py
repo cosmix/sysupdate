@@ -1,6 +1,8 @@
 """Update summary rendering for System Update Manager."""
 
 import re
+from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from rich.console import Console
 from rich.markup import escape
@@ -46,38 +48,57 @@ _MUTED_RGB = (148, 163, 184)
 # Separators between version components, kept when tokenizing for diffs
 _VERSION_SEP = re.compile(r"([.\-+~:_])")
 
+# Minimum active managers before per-manager count bars are worth showing
+MIN_MANAGERS_FOR_BARS = 2
+
+# Seconds per minute, for the "2m 05s" elapsed format
+SECONDS_PER_MINUTE = 60
+
+
+class TableSpec(NamedTuple):
+    """Display settings for one manager's package table."""
+
+    title: str
+    name_col: str
+    show_versions: bool = True
+
+
+@dataclass(frozen=True)
+class RunReport:
+    """Run outcome details that decorate the summary."""
+
+    elapsed: float | None = None
+    failures: list[tuple[str, str]] = field(default_factory=list)
+    log_dir: str | None = None
+
+
 # Table display configuration per manager label
 TABLE_CONFIG = {
-    "APT": {"title": "APT Packages", "name_col": "Package", "show_versions": True},
-    "Flatpak": {"title": "Flatpak Apps", "name_col": "App", "show_versions": False},
-    "Snap": {"title": "Snap Apps", "name_col": "App", "show_versions": True},
-    "DNF": {"title": "DNF Packages", "name_col": "Package", "show_versions": True},
-    "Pacman": {
-        "title": "Pacman Packages",
-        "name_col": "Package",
-        "show_versions": True,
-    },
-    "AUR": {"title": "AUR Packages", "name_col": "Package", "show_versions": True},
-    "Omarchy": {
-        "title": "Omarchy Migrations",
-        "name_col": "Migration",
-        "show_versions": False,
-    },
-    "mise": {"title": "mise Tools", "name_col": "Tool", "show_versions": True},
-    "Claude": {"title": "Claude Code", "name_col": "Tool", "show_versions": True},
-    "Codex": {"title": "Codex CLI", "name_col": "Tool", "show_versions": True},
-    "Antigravity": {
-        "title": "Antigravity CLI", "name_col": "Tool", "show_versions": True
-    },
+    "APT": TableSpec("APT Packages", "Package"),
+    "Flatpak": TableSpec("Flatpak Apps", "App", show_versions=False),
+    "Snap": TableSpec("Snap Apps", "App"),
+    "DNF": TableSpec("DNF Packages", "Package"),
+    "Pacman": TableSpec("Pacman Packages", "Package"),
+    "AUR": TableSpec("AUR Packages", "Package"),
+    "Omarchy": TableSpec("Omarchy Migrations", "Migration", show_versions=False),
+    "mise": TableSpec("mise Tools", "Tool"),
+    "Claude": TableSpec("Claude Code", "Tool"),
+    "Codex": TableSpec("Codex CLI", "Tool"),
+    "Antigravity": TableSpec("Antigravity CLI", "Tool"),
 }
 
 
 def format_elapsed(seconds: float) -> str:
-    """Format an elapsed duration as '42s' or '2m 05s'."""
+    """Format an elapsed duration as '42s' or '2m 05s'.
+
+    Returns:
+        Duration string in seconds, or minutes and seconds when over a minute.
+
+    """
     seconds = max(seconds, 0.0)
-    if seconds < 60:
+    if seconds < SECONDS_PER_MINUTE:
         return f"{seconds:.0f}s"
-    minutes, secs = divmod(int(seconds), 60)
+    minutes, secs = divmod(int(seconds), SECONDS_PER_MINUTE)
     return f"{minutes}m {secs:02d}s"
 
 
@@ -86,6 +107,10 @@ def version_diff_text(old: str | None, new: str | None) -> Text:
 
     The unchanged leading components are dimmed so the eye lands on what
     actually changed: 3.0.11 -> 3.0.13 renders '3.0.' dim and '13' bold.
+
+    Returns:
+        Rich Text of the new version, or a dim "-" when it is empty.
+
     """
     if not new:
         return Text("-", style="dim")
@@ -94,7 +119,7 @@ def version_diff_text(old: str | None, new: str | None) -> Text:
     old_parts = _VERSION_SEP.split(old)
     new_parts = _VERSION_SEP.split(new)
     common = 0
-    for a, b in zip(old_parts, new_parts):
+    for a, b in zip(old_parts, new_parts, strict=False):
         if a != b:
             break
         common += 1
@@ -113,6 +138,7 @@ def _print_count_line(
     console: Console,
     active: list[tuple[str, int]],
     total: int,
+    *,
     use_ascii: bool,
     animate: bool,
 ) -> None:
@@ -135,10 +161,10 @@ def _print_count_line(
 
 
 def _print_count_bars(
-    console: Console, active: list[tuple[str, int]], use_ascii: bool
+    console: Console, active: list[tuple[str, int]], *, use_ascii: bool
 ) -> None:
     """Print compact accent-colored count bars, one per manager."""
-    if len(active) < 2:
+    if len(active) < MIN_MANAGERS_FOR_BARS:
         return
     bar_char = "=" if use_ascii else "━"
     label_width = max(len(label) for label, _ in active)
@@ -157,6 +183,7 @@ def _print_failures(
     console: Console,
     failures: list[tuple[str, str]],
     log_dir: str | None,
+    *,
     use_ascii: bool,
 ) -> None:
     """Print failed updaters with a pointer to the log directory."""
@@ -176,14 +203,31 @@ def _print_failures(
     console.print()
 
 
+def _print_tables(
+    console: Console, results_by_label: dict[str, list[Package]], *, use_ascii: bool
+) -> None:
+    """Print one titled package table per manager that updated something."""
+    chip = "*" if use_ascii else "▪"
+    for label, packages in results_by_label.items():
+        if not packages:
+            continue
+        spec = TABLE_CONFIG.get(label, TableSpec(label, "Package"))
+        accent = MANAGER_ACCENTS.get(label, DEFAULT_ACCENT)
+        console.print(
+            f"   [{accent}]{chip}[/] [bold]{spec.title}[/] [dim]({len(packages)})[/]"
+        )
+        console.print()
+        print_package_table(console, packages, spec, use_ascii=use_ascii, accent=accent)
+        console.print()
+
+
 def print_summary(
     console: Console,
     results_by_label: dict[str, list[Package]],
+    *,
     use_ascii: bool,
-    elapsed: float | None = None,
-    failures: list[tuple[str, str]] | None = None,
-    log_dir: str | None = None,
     animate: bool = True,
+    report: RunReport | None = None,
 ) -> None:
     """Print the end-of-run summary of updated packages.
 
@@ -191,62 +235,40 @@ def print_summary(
         console: Rich Console instance for output.
         results_by_label: Dict mapping updater label to updated packages.
         use_ascii: Whether to use ASCII fallback characters.
-        elapsed: Total run duration in seconds, for the timing tagline.
-        failures: (label, error message) pairs for failed updaters.
-        log_dir: Log directory path shown when there are failures.
         animate: Whether the count-line sheen sweep may animate.
+        report: Elapsed time, failures and log directory of the run.
+
     """
-    failures = failures or []
+    report = report or RunReport()
     check = "+" if use_ascii else "✓"
     dash = "--" if use_ascii else "—"
 
     total = sum(len(pkgs) for pkgs in results_by_label.values())
     active = [(label, len(pkgs)) for label, pkgs in results_by_label.items() if pkgs]
 
-    console.print(gradient_rule(RULE_WIDTH, use_ascii))
+    console.print(gradient_rule(RULE_WIDTH, use_ascii=use_ascii))
     console.print()
 
-    if total == 0 and not failures:
+    if total == 0 and not report.failures:
         console.print(
             f"   [bold {SUCCESS_STYLE}]{check}[/] System is up to date"
             f" [dim]{dash} nothing to do[/]"
         )
         # Indented to align with the text column above (past the glyph)
-        _print_footer(console, elapsed, "Checked in", indent=5)
+        _print_footer(console, report.elapsed, "Checked in", indent=5)
         return
 
     if total:
-        _print_count_line(console, active, total, use_ascii, animate)
+        _print_count_line(console, active, total, use_ascii=use_ascii, animate=animate)
         console.print()
-        _print_count_bars(console, active, use_ascii)
-        for label, packages in results_by_label.items():
-            if not packages:
-                continue
-            cfg = TABLE_CONFIG.get(
-                label, {"title": label, "name_col": "Package", "show_versions": True}
-            )
-            accent = MANAGER_ACCENTS.get(label, DEFAULT_ACCENT)
-            chip = "*" if use_ascii else "▪"
-            console.print(
-                f"   [{accent}]{chip}[/] [bold]{cfg['title']}[/]"
-                f" [dim]({len(packages)})[/]"
-            )
-            console.print()
-            print_package_table(
-                console,
-                packages,
-                cfg["name_col"],
-                cfg["show_versions"],
-                use_ascii,
-                accent,
-            )
-            console.print()
+        _print_count_bars(console, active, use_ascii=use_ascii)
+        _print_tables(console, results_by_label, use_ascii=use_ascii)
 
-    if failures:
-        _print_failures(console, failures, log_dir, use_ascii)
+    if report.failures:
+        _print_failures(console, report.failures, report.log_dir, use_ascii=use_ascii)
 
-    console.print(gradient_rule(RULE_WIDTH, use_ascii))
-    _print_footer(console, elapsed, "Done in")
+    console.print(gradient_rule(RULE_WIDTH, use_ascii=use_ascii))
+    _print_footer(console, report.elapsed, "Done in")
 
 
 def _print_footer(
@@ -261,8 +283,8 @@ def _print_footer(
 def print_package_table(
     console: Console,
     packages: list[Package],
-    name_col: str,
-    show_versions: bool,
+    spec: TableSpec,
+    *,
     use_ascii: bool,
     accent: str = DEFAULT_ACCENT,
 ) -> None:
@@ -271,10 +293,10 @@ def print_package_table(
     Args:
         console: Rich Console instance for output.
         packages: List of Package objects to display.
-        name_col: Column header for package name.
-        show_versions: Whether to show old/new version columns.
+        spec: Column header and version-column settings for the table.
         use_ascii: Whether to use ASCII fallback characters.
         accent: Accent color for the version-change arrow.
+
     """
     # ASCII fallback for arrow symbol
     arrow = "->" if use_ascii else "→"
@@ -286,9 +308,9 @@ def print_package_table(
         padding=(0, 3),
         collapse_padding=True,
     )
-    table.add_column(name_col, style="white")
+    table.add_column(spec.name_col, style="white")
 
-    if show_versions:
+    if spec.show_versions:
         table.add_column("Old", style="dim", justify="right")
         table.add_column("", style=accent, justify="center", width=3)
         table.add_column("New", style="white", justify="left")

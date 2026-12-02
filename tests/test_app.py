@@ -1,11 +1,21 @@
 """Integration tests for the main application."""
 
+from typing import cast
 from unittest.mock import AsyncMock, patch
 
 from rich.console import Console
 
 from sysupdate.app import SysUpdateCLI, UpdaterConfig
 from sysupdate.updaters.base import Package, UpdateResult
+
+
+def _mock_of(method: object) -> AsyncMock:
+    """View a method replaced by a mock in a test as that mock.
+
+    Returns:
+        The same object, typed as AsyncMock.
+    """
+    return cast("AsyncMock", method)
 
 
 class TestSysUpdateCLI:
@@ -24,7 +34,7 @@ class TestSysUpdateCLI:
             assert len(cli._updaters) == 11
             agy = next(cfg for cfg in cli._updaters if cfg.label == "Antigravity")
             assert agy.updater.name == "Antigravity CLI"
-            assert agy.updater._command == "agy"
+            assert getattr(agy.updater, "_command", None) == "agy"
 
     def test_instantiation_with_options(self):
         """Test CLI with verbose and dry_run options."""
@@ -95,7 +105,8 @@ class TestCLIIntegration:
         for cfg in cli._updaters:
             if cfg.label == label:
                 return cfg
-        raise ValueError(f"No updater with label {label}")
+        msg = f"No updater with label {label}"
+        raise ValueError(msg)
 
     async def test_run_updates_checks_availability(self):
         """Test that _run_updates checks if all updaters are available."""
@@ -115,7 +126,7 @@ class TestCLIIntegration:
 
             # Should call check_available on all updaters
             for cfg in cli._updaters:
-                cfg.updater.check_available.assert_called_once()
+                _mock_of(cfg.updater.check_available).assert_called_once()
 
             # Should return success even if nothing to update
             assert result == 0
@@ -148,7 +159,7 @@ class TestCLIIntegration:
 
             assert result == 0
             apt_cfg = self._get_updater_by_label(cli, "APT")
-            apt_cfg.updater.run_update.assert_called_once()
+            _mock_of(apt_cfg.updater.run_update).assert_called_once()
 
     async def test_run_updates_flatpak_only(self):
         """Test updates when only Flatpak is available."""
@@ -177,7 +188,7 @@ class TestCLIIntegration:
 
             assert result == 0
             flatpak_cfg = self._get_updater_by_label(cli, "Flatpak")
-            flatpak_cfg.updater.run_update.assert_called_once()
+            _mock_of(flatpak_cfg.updater.run_update).assert_called_once()
 
     async def test_run_updates_concurrent_execution(self):
         """Test that APT and Flatpak updates run concurrently."""
@@ -204,15 +215,15 @@ class TestCLIIntegration:
 
             assert result == 0
             # Both updaters should be called
-            self._get_updater_by_label(
-                cli, "APT"
-            ).updater.run_update.assert_called_once()
-            self._get_updater_by_label(
-                cli, "Flatpak"
-            ).updater.run_update.assert_called_once()
+            _mock_of(
+                self._get_updater_by_label(cli, "APT").updater.run_update
+            ).assert_called_once()
+            _mock_of(
+                self._get_updater_by_label(cli, "Flatpak").updater.run_update
+            ).assert_called_once()
 
     async def test_run_updates_handles_exceptions(self):
-        """Test that exceptions in one updater don't stop the other but result in failure exit code."""
+        """An exception in one updater must not stop the others; exit code is 1."""
         with (
             patch("sysupdate.app.setup_logging"),
             patch("sysupdate.app.Aria2Downloader") as mock_aria2,
@@ -242,12 +253,12 @@ class TestCLIIntegration:
             result = await cli._run_updates()
 
             # Both updaters should be called (exception doesn't stop others)
-            self._get_updater_by_label(
-                cli, "APT"
-            ).updater.run_update.assert_called_once()
-            self._get_updater_by_label(
-                cli, "Flatpak"
-            ).updater.run_update.assert_called_once()
+            _mock_of(
+                self._get_updater_by_label(cli, "APT").updater.run_update
+            ).assert_called_once()
+            _mock_of(
+                self._get_updater_by_label(cli, "Flatpak").updater.run_update
+            ).assert_called_once()
             # Should return failure exit code due to APT exception
             assert result == 1
 
@@ -275,8 +286,8 @@ class TestCLIIntegration:
 
             # Check dry_run was passed
             apt_cfg = self._get_updater_by_label(cli, "APT")
-            apt_cfg.updater.run_update.assert_called_once()
-            call_args = apt_cfg.updater.run_update.call_args
+            _mock_of(apt_cfg.updater.run_update).assert_called_once()
+            call_args = _mock_of(apt_cfg.updater.run_update).call_args
             assert call_args.kwargs["dry_run"] is True
 
 
@@ -317,8 +328,11 @@ class TestASCIIFallback:
             cli = SysUpdateCLI()
 
             # Mock console with UTF-8 encoding
-            cli.console._encoding = "utf-8"
-            with patch.object(cli.console, "_encoding", "utf-8"):
+            with patch.object(
+                type(cli.console),
+                "encoding",
+                new_callable=lambda: property(lambda self: "utf-8"),
+            ):
                 # Re-check unicode support (manually test the method)
                 assert cli._supports_unicode() is True
 

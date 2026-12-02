@@ -44,9 +44,9 @@ class TestCheckSudo:
         assert check_sudo() is False
 
     @patch("sysupdate.__main__.subprocess.run")
-    def test_returns_false_on_generic_exception(self, mock_run):
-        """check_sudo returns False on any unexpected exception."""
-        mock_run.side_effect = RuntimeError("unexpected error")
+    def test_returns_false_on_permission_error(self, mock_run):
+        """check_sudo returns False when sudo cannot be executed."""
+        mock_run.side_effect = PermissionError("permission denied: 'sudo'")
         assert check_sudo() is False
 
 
@@ -142,7 +142,8 @@ class TestCmdSelfUpdate:
     """Tests for cmd_self_update() function."""
 
     @patch("sysupdate.__main__.asyncio.run", return_value=0)
-    @patch("sysupdate.selfupdate.run_self_update")
+    # asyncio.run is mocked, so a coroutine-returning AsyncMock would never be awaited.
+    @patch("sysupdate.selfupdate.run_self_update", new_callable=MagicMock)
     def test_delegates_to_run_self_update(self, mock_run_su, mock_asyncio_run):
         """cmd_self_update delegates to run_self_update via asyncio.run."""
         args = argparse.Namespace(check_only=False)
@@ -155,7 +156,8 @@ class TestCmdSelfUpdate:
         assert result == 0
 
     @patch("sysupdate.__main__.asyncio.run", return_value=0)
-    @patch("sysupdate.selfupdate.run_self_update")
+    # asyncio.run is mocked, so a coroutine-returning AsyncMock would never be awaited.
+    @patch("sysupdate.selfupdate.run_self_update", new_callable=MagicMock)
     def test_passes_check_only_true(self, mock_run_su, mock_asyncio_run):
         """cmd_self_update passes check_only=True to run_self_update."""
         args = argparse.Namespace(check_only=True)
@@ -164,7 +166,8 @@ class TestCmdSelfUpdate:
         mock_run_su.assert_called_once_with(check_only=True)
 
     @patch("sysupdate.__main__.asyncio.run", return_value=1)
-    @patch("sysupdate.selfupdate.run_self_update")
+    # asyncio.run is mocked, so a coroutine-returning AsyncMock would never be awaited.
+    @patch("sysupdate.selfupdate.run_self_update", new_callable=MagicMock)
     def test_propagates_error_return_code(self, mock_run_su, mock_asyncio_run):
         """cmd_self_update propagates non-zero return code."""
         args = argparse.Namespace(check_only=False)

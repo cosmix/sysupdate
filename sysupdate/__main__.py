@@ -9,16 +9,19 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from rich.markup import escape
+
 from . import __version__
+from .banner import DEFAULT_ACCENT, ERROR_STYLE
+from .console import console
 
 
 def check_sudo() -> bool:
-    """Prompt for sudo credentials before starting."""
-    from rich.markup import escape
+    """Prompt for sudo credentials before starting.
 
-    from .banner import DEFAULT_ACCENT, ERROR_STYLE
-    from .console import console
-
+    Returns:
+        True if sudo accepted the credentials, False otherwise.
+    """
     utf = "utf" in (console.encoding or "").lower()
     diamond = "*" if not utf else "◆"
     dash = "--" if not utf else "—"
@@ -33,10 +36,10 @@ def check_sudo() -> bool:
             ["sudo", "-v"],
             check=False,
         )
-        return result.returncode == 0
-    except Exception as e:
+    except OSError as e:
         console.print(f"[bold {ERROR_STYLE}]x[/] {escape(str(e))}")
         return False
+    return result.returncode == 0
 
 
 @contextmanager
@@ -59,7 +62,7 @@ def _sudo_keepalive(interval: float = 60.0) -> Iterator[None]:
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                 )
-            except Exception:
+            except OSError:
                 return
 
     thread = threading.Thread(target=refresh, daemon=True)
@@ -72,16 +75,19 @@ def _sudo_keepalive(interval: float = 60.0) -> Iterator[None]:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    """Run system updates (default command)."""
+    """Run system updates (default command).
+
+    Returns:
+        Exit code of the update run, or 1 if sudo access failed.
+    """
     # Dry runs make no changes, so they need no sudo credentials.
     if not args.dry_run and not check_sudo():
-        from .banner import ERROR_STYLE
-        from .console import console
-
         console.print(f"\n[bold {ERROR_STYLE}]sudo access failed[/] [dim]- exiting[/]")
         return 1
 
-    from .app import SysUpdateCLI
+    # Deferred: importing the app pulls in every updater, which `--version`
+    # and `self-update` do not need.
+    from .app import SysUpdateCLI  # noqa: PLC0415  deferred for startup time
 
     cli = SysUpdateCLI(
         verbose=args.verbose,
@@ -99,17 +105,29 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 
 def cmd_self_update(args: argparse.Namespace) -> int:
-    """Check for and install sysupdate updates."""
-    from .selfupdate import run_self_update
+    """Check for and install sysupdate updates.
+
+    Returns:
+        Exit code of the self-update run.
+    """
+    # Deferred: the self-update stack (aiohttp) is only needed for this subcommand.
+    from .selfupdate import run_self_update  # noqa: PLC0415  deferred for startup time
 
     return asyncio.run(run_self_update(check_only=args.check_only))
 
 
 def main() -> int:
-    """Main entry point for sysupdate."""
+    """Parse arguments and run the selected command.
+
+    Returns:
+        Exit code of the selected command.
+    """
     parser = argparse.ArgumentParser(
         prog="sysupdate",
-        description="A beautiful CLI system update manager with multi-distro support (APT, DNF, Pacman, Flatpak, Snap).",
+        description=(
+            "A beautiful CLI system update manager with multi-distro support"
+            " (APT, DNF, Pacman, Flatpak, Snap)."
+        ),
     )
     parser.add_argument(
         "-v",
@@ -154,9 +172,8 @@ def main() -> int:
     # Handle subcommands or default behavior
     if args.command == "self-update":
         return cmd_self_update(args)
-    else:
-        # Default: run system updates
-        return cmd_update(args)
+    # Default: run system updates
+    return cmd_update(args)
 
 
 if __name__ == "__main__":

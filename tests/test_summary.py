@@ -2,11 +2,13 @@
 
 import re
 from io import StringIO
+from typing import cast
 
 from rich.console import Console
 
 from sysupdate.summary import (
     MANAGER_ACCENTS,
+    RunReport,
     format_elapsed,
     print_summary,
     version_diff_text,
@@ -16,9 +18,18 @@ from sysupdate.updaters.base import Package
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
 
 
+def raw_output(console: Console) -> str:
+    """Raw console output, including ANSI escape sequences.
+
+    Returns:
+        Everything written to the StringIO the console was built with.
+    """
+    return cast("StringIO", console.file).getvalue()
+
+
 def console_text(console: Console) -> str:
     """Console output with ANSI escape sequences stripped."""
-    return ANSI_PATTERN.sub("", console.file.getvalue())
+    return ANSI_PATTERN.sub("", raw_output(console))
 
 
 def make_console() -> Console:
@@ -94,7 +105,8 @@ class TestManagerAccents:
 
     def test_accents_are_hex_colors(self):
         for accent in MANAGER_ACCENTS.values():
-            assert accent.startswith("#") and len(accent) == 7
+            assert accent.startswith("#")
+            assert len(accent) == 7
 
 
 class TestPrintSummary:
@@ -106,7 +118,7 @@ class TestPrintSummary:
         print_summary(console, empty_results(APT=packages), use_ascii=False)
         assert "▪" in console_text(console)
         # APT accent (#22d3ee) as a truecolor escape in the raw output
-        assert "38;2;34;211;238" in console.file.getvalue()
+        assert "38;2;34;211;238" in raw_output(console)
 
     def test_up_to_date_message(self):
         console = make_console()
@@ -137,8 +149,10 @@ class TestPrintSummary:
             console,
             empty_results(),
             use_ascii=False,
-            failures=[("DNF", "connection timeout")],
-            log_dir="/var/log/sysupdate",
+            report=RunReport(
+                failures=[("DNF", "connection timeout")],
+                log_dir="/var/log/sysupdate",
+            ),
         )
         output = console_text(console)
         assert "DNF failed" in output
@@ -150,12 +164,19 @@ class TestPrintSummary:
     def test_elapsed_tagline(self):
         console = make_console()
         packages = [Package(name="pkg1", old_version="1.0", new_version="2.0")]
-        print_summary(console, empty_results(APT=packages), use_ascii=False, elapsed=42)
+        print_summary(
+            console,
+            empty_results(APT=packages),
+            use_ascii=False,
+            report=RunReport(elapsed=42),
+        )
         assert "Done in 42s" in console_text(console)
 
     def test_elapsed_tagline_when_up_to_date(self):
         console = make_console()
-        print_summary(console, empty_results(), use_ascii=False, elapsed=8)
+        print_summary(
+            console, empty_results(), use_ascii=False, report=RunReport(elapsed=8)
+        )
         assert "Checked in 8s" in console_text(console)
 
     def test_count_line_static_when_not_terminal(self):
@@ -166,4 +187,4 @@ class TestPrintSummary:
         assert "Updated" in output
         assert "1 APT" in output
         # No Live cursor-hide control sequence (no animation ran)
-        assert "?25l" not in console.file.getvalue()
+        assert "?25l" not in raw_output(console)

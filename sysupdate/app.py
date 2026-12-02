@@ -2,8 +2,8 @@
 
 import asyncio
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from rich.progress import (
     Progress,
@@ -16,11 +16,11 @@ from . import __version__
 from .banner import WARNING_STYLE, show_banner
 from .console import console
 from .ordering import OrderGate
-from .summary import print_summary
+from .summary import RunReport, print_summary
 from .ui import (
-    _MARKUP_PATTERN,
     BAR_WIDTH,
     DESC_WIDTH,
+    MARKUP_PATTERN,
     ETAColumn,
     GradientBarColumn,
     PhaseAwareProgressColumn,
@@ -48,6 +48,9 @@ from .utils.aria2 import prompt_install_aria2
 from .utils.logging import get_log_dir, setup_logging
 from .utils.omarchy import OMARCHY_OVERWRITE_ARGS, OMARCHY_PACMAN_ENV, is_omarchy
 
+# Longest checking-phase status message shown in a progress row
+MAX_CHECK_MESSAGE_LEN = 25
+
 
 @dataclass
 class UpdaterConfig:
@@ -64,6 +67,7 @@ class SysUpdateCLI:
 
     def __init__(
         self,
+        *,
         verbose: bool = False,
         dry_run: bool = False,
         no_animation: bool = False,
@@ -71,7 +75,7 @@ class SysUpdateCLI:
         self.verbose = verbose
         self.dry_run = dry_run
         self.console = console
-        self._logger = setup_logging(verbose)
+        self._logger = setup_logging(verbose=verbose)
         self._use_ascii = not self._supports_unicode()
         self._sep = "|" if self._use_ascii else "·"
         self._animate = not no_animation
@@ -106,12 +110,22 @@ class SysUpdateCLI:
         ]
 
     def _supports_unicode(self) -> bool:
-        """Check if the console supports Unicode output."""
+        """Check if the console supports Unicode output.
+
+        Returns:
+            True when the console encoding is UTF-based, False otherwise.
+
+        """
         encoding = self.console.encoding
         return encoding is not None and "utf" in encoding.lower()
 
     def run(self) -> int:
-        """Run the update process."""
+        """Run the update process.
+
+        Returns:
+            Exit code of the update run, 130 when interrupted.
+
+        """
         try:
             if self.console.is_terminal:
                 self.console.set_window_title("sysupdate · updating…")
@@ -134,8 +148,8 @@ class SysUpdateCLI:
         show_banner(
             self.console,
             __version__,
-            self.dry_run,
-            self._use_ascii,
+            dry_run=self.dry_run,
+            use_ascii=self._use_ascii,
             animate=self._animate,
         )
 
@@ -146,23 +160,23 @@ class SysUpdateCLI:
             prefix: Status indicator (e.g., "  " for spinner, "check " for complete)
             label: Main label (APT or Flatpak)
             detail: Optional detail text
+
+        Returns:
+            Description padded or truncated to DESC_WIDTH visible characters.
+
         """
-        if detail:
-            text = f"{prefix}{label} {detail}"
-        else:
-            text = f"{prefix}{label}"
+        text = f"{prefix}{label} {detail}" if detail else f"{prefix}{label}"
 
         # Calculate visible length (strip Rich markup)
-        visible = _MARKUP_PATTERN.sub("", text)
+        visible = MARKUP_PATTERN.sub("", text)
         visible_len = len(visible)
 
         if visible_len < DESC_WIDTH:
             # Pad to fixed width
             return text + " " * (DESC_WIDTH - visible_len)
-        elif visible_len > DESC_WIDTH:
+        if visible_len > DESC_WIDTH:
             # Truncate visible text and rebuild with markup
-            truncated_visible = visible[: DESC_WIDTH - 1] + "\u2026"
-            return truncated_visible
+            return visible[: DESC_WIDTH - 1] + "\u2026"
         return text
 
     def _create_progress_callback(
@@ -179,6 +193,11 @@ class SysUpdateCLI:
             task_id: Task ID returned by progress.add_task()
             label: Label for the updater (e.g., "APT", "Flatpak")
             max_pkg_len: Maximum length for package name display
+
+        Returns:
+            Callback that applies each UpdateProgress to the Rich task.
+
+
         """
 
         def on_progress(update: UpdateProgress) -> None:
@@ -188,10 +207,10 @@ class SysUpdateCLI:
             if update.phase == UpdatePhase.CHECKING:
                 # During checking, show pulse animation (don't set total/completed)
                 if update.message:
-                    # Extract short status from message (limit to 25 chars)
+                    # Extract short status from message (truncated)
                     msg = update.message.rstrip(".")
-                    if len(msg) > 25:
-                        msg = msg[:24] + "\u2026"
+                    if len(msg) > MAX_CHECK_MESSAGE_LEN:
+                        msg = msg[: MAX_CHECK_MESSAGE_LEN - 1] + "\u2026"
                     desc = self._format_desc(
                         "", f"[bold]{label}[/] [dim]{self._sep} {msg}[/]"
                     )
@@ -245,7 +264,12 @@ class SysUpdateCLI:
         return on_progress
 
     async def _run_updates(self) -> int:
-        """Run all available package manager updates concurrently."""
+        """Run all available package manager updates concurrently.
+
+        Returns:
+            Exit code: 1 if any updater failed, otherwise 0.
+
+        """
         start_time = time.monotonic()
 
         # Check which updaters are available
@@ -253,7 +277,8 @@ class SysUpdateCLI:
             *[cfg.updater.check_available() for cfg in self._updaters]
         )
         available_updaters = [
-            (cfg, avail) for cfg, avail in zip(self._updaters, availability)
+            (cfg, avail)
+            for cfg, avail in zip(self._updaters, availability, strict=True)
         ]
 
         # aria2c only accelerates APT downloads, so offer it only when APT runs
@@ -308,16 +333,16 @@ class SysUpdateCLI:
                 self.console.line()
                 results = await asyncio.gather(*coroutines, return_exceptions=True)
 
-                for label, result in zip(labels, results):
+                for label, result in zip(labels, results, strict=True):
                     if isinstance(result, Exception):
-                        self._logger.error(f"{label} update failed: {result}")
+                        self._logger.error("%s update failed: %s", label, result)
                         failures.append((label, str(result) or type(result).__name__))
                     elif isinstance(result, UpdateResult):
                         if result.success:
                             results_by_label[label] = result.packages
                         else:
                             self._logger.error(
-                                f"{label} update failed: {result.error_message}"
+                                "%s update failed: %s", label, result.error_message
                             )
                             failures.append((label, result.error_message or ""))
 
@@ -336,7 +361,13 @@ class SysUpdateCLI:
         cfg: UpdaterConfig,
         gate: OrderGate,
     ) -> UpdateResult:
-        """Run an updater with progress tracking, after its predecessors."""
+        """Run an updater with progress tracking, after its predecessors.
+
+        Returns:
+            Result of the updater run, or a failed result naming the skipped
+            predecessor when one of its dependencies did not succeed.
+
+        """
         on_progress = self._create_progress_callback(
             progress, task_id, label=cfg.label, max_pkg_len=cfg.max_pkg_len
         )
@@ -353,7 +384,7 @@ class SysUpdateCLI:
                 )
             succeeded = result.success
         finally:
-            gate.done(cfg.label, succeeded)
+            gate.done(cfg.label, success=succeeded)
 
         # Ensure we transition to determinate mode and mark complete
         progress.update(
@@ -376,9 +407,7 @@ class SysUpdateCLI:
         print_summary(
             self.console,
             results_by_label,
-            self._use_ascii,
-            elapsed=elapsed,
-            failures=failures,
-            log_dir=log_dir,
+            use_ascii=self._use_ascii,
             animate=self._animate,
+            report=RunReport(elapsed=elapsed, failures=failures or [], log_dir=log_dir),
         )

@@ -2,7 +2,7 @@
 
 import math
 import re
-from typing import cast
+from typing import Any, ClassVar, cast
 
 from rich.progress import (
     ProgressColumn,
@@ -40,14 +40,14 @@ CHECKING_PROGRESS_END = 0.1
 BAR_WIDTH = 16
 
 # Precompiled pattern for stripping Rich markup tags
-_MARKUP_PATTERN = re.compile(r"\[[^\]]*\]")
+MARKUP_PATTERN = re.compile(r"\[[^\]]*\]")
 
 
 class StatusColumn(SpinnerColumn):
     """Status badge: animated spinner while checking, phase glyphs after."""
 
     # Unicode phase symbols for terminals with full Unicode support
-    PHASE_STYLES: dict[str, tuple[str, str]] = {
+    PHASE_STYLES: ClassVar[dict[str, tuple[str, str]]] = {
         "downloading": (INFO_STYLE, "\u2193"),
         "installing": (WARNING_STYLE, "\u2699"),
         "complete": (SUCCESS_STYLE, "\u2713"),
@@ -55,14 +55,19 @@ class StatusColumn(SpinnerColumn):
     }
 
     # ASCII fallback symbols for terminals without Unicode support
-    ASCII_PHASE_STYLES: dict[str, tuple[str, str]] = {
+    ASCII_PHASE_STYLES: ClassVar[dict[str, tuple[str, str]]] = {
         "downloading": (INFO_STYLE, "v"),
         "installing": (WARNING_STYLE, "*"),
         "complete": (SUCCESS_STYLE, "+"),
         "error": (ERROR_STYLE, "x"),
     }
 
-    def __init__(self, use_ascii: bool = False, **kwargs):
+    def __init__(
+        self,
+        *,
+        use_ascii: bool = False,
+        **kwargs: Any,  # noqa: ANN401  forwarded verbatim to SpinnerColumn
+    ) -> None:
         # The "line" spinner is pure ASCII; "dots" needs braille glyphs
         kwargs.setdefault("spinner_name", "line" if use_ascii else "dots")
         kwargs.setdefault("style", DEFAULT_ACCENT)
@@ -70,6 +75,12 @@ class StatusColumn(SpinnerColumn):
         self.use_ascii = use_ascii
 
     def render(self, task: RichTask) -> Text:
+        """Render the spinner or phase glyph for the task.
+
+        Returns:
+            Rich Text holding the spinner frame or the phase glyph.
+
+        """
         styles = self.ASCII_PHASE_STYLES if self.use_ascii else self.PHASE_STYLES
 
         if task.finished:
@@ -82,7 +93,7 @@ class StatusColumn(SpinnerColumn):
         phase = task.fields.get("phase", "checking")
         if phase == "checking":
             # Live spinner while probing for updates (a Text frame at runtime)
-            return cast(Text, super().render(task))
+            return cast("Text", super().render(task))
         default_symbol = "." if self.use_ascii else "\u25cf"
         style, symbol = styles.get(phase, ("white", default_symbol))
         return Text(symbol, style=style)
@@ -101,12 +112,18 @@ class GradientBarColumn(ProgressColumn):
     PULSE_SIGMA = 2.0
     PULSE_SPEED = 14.0
 
-    def __init__(self, bar_width: int = BAR_WIDTH, use_ascii: bool = False) -> None:
+    def __init__(self, bar_width: int = BAR_WIDTH, *, use_ascii: bool = False) -> None:
         super().__init__()
         self.bar_width = bar_width
         self.use_ascii = use_ascii
 
     def render(self, task: RichTask) -> Text:
+        """Render the gradient bar for the task's current progress.
+
+        Returns:
+            Rich Text bar of bar_width cells.
+
+        """
         width = self.bar_width
         fill_char = "=" if self.use_ascii else "\u2501"
         track_char = "-" if self.use_ascii else "\u2501"
@@ -144,6 +161,12 @@ class PhaseAwareProgressColumn(TaskProgressColumn):
     """Task progress column that shows dim placeholder during indeterminate phase."""
 
     def render(self, task: RichTask) -> Text:
+        """Render the percentage, or a placeholder while indeterminate.
+
+        Returns:
+            Rich Text with the percentage, or a dim placeholder.
+
+        """
         # When total is None (indeterminate), show placeholder to maintain width
         if task.total is None:
             # Match width of "100%" (4 chars)
@@ -155,6 +178,12 @@ class SpeedColumn(ProgressColumn):
     """Shows download speed when available."""
 
     def render(self, task: RichTask) -> Text:
+        """Render the current download speed, blank when unknown.
+
+        Returns:
+            Rich Text with the speed right-aligned in ten cells.
+
+        """
         speed = task.fields.get("speed", "")
         if speed:
             return Text(f"{speed:>10}", style="cyan")
@@ -168,6 +197,12 @@ class ETAColumn(ProgressColumn):
     ETA_WIDTH = 10
 
     def render(self, task: RichTask) -> Text:
+        """Render the ETA padded to a fixed width, blank when unknown.
+
+        Returns:
+            Rich Text holding the ETA_WIDTH-cell ETA field.
+
+        """
         eta = task.fields.get("eta", "")
         if eta:
             text = f"ETA {eta}"
