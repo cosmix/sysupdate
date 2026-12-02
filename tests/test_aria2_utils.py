@@ -17,7 +17,10 @@ class TestDetectInstallCommand:
 
     def test_detects_apt(self):
         """Test that apt-based systems return the correct install command."""
-        with patch("shutil.which", side_effect=lambda cmd: "/usr/bin/apt" if cmd == "apt" else None):
+        with patch(
+            "shutil.which",
+            side_effect=lambda cmd: "/usr/bin/apt" if cmd == "apt" else None,
+        ):
             result = _detect_install_command()
         assert result == ["sudo", "apt", "install", "-y", "aria2"]
 
@@ -49,7 +52,9 @@ class TestDetectInstallCommand:
         """Test that apt is preferred when multiple package managers exist."""
         with patch(
             "shutil.which",
-            side_effect=lambda cmd: f"/usr/bin/{cmd}" if cmd in ("apt", "dnf") else None,
+            side_effect=lambda cmd: (
+                f"/usr/bin/{cmd}" if cmd in ("apt", "dnf") else None
+            ),
         ):
             result = _detect_install_command()
         assert result is not None
@@ -61,7 +66,10 @@ class TestInstallHint:
 
     def test_hint_for_apt(self):
         """Test hint message for apt-based systems."""
-        with patch("shutil.which", side_effect=lambda cmd: "/usr/bin/apt" if cmd == "apt" else None):
+        with patch(
+            "shutil.which",
+            side_effect=lambda cmd: "/usr/bin/apt" if cmd == "apt" else None,
+        ):
             hint = _install_hint()
         assert hint == "sudo apt install aria2"
 
@@ -208,16 +216,18 @@ class TestInstallAria2:
 
         mock_process.stdout = mock_stdout_iter()
 
-        with patch(
-            "sysupdate.utils.aria2._detect_install_command",
-            return_value=["sudo", "apt", "install", "-y", "aria2"],
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.utils.aria2._detect_install_command",
+                return_value=["sudo", "apt", "install", "-y", "aria2"],
+            ),
+            patch(
                 "asyncio.create_subprocess_exec",
                 return_value=mock_process,
-            ):
-                with patch("sysupdate.utils.aria2.invalidate_cache") as mock_invalidate:
-                    result = await _install_aria2(console)
+            ),
+            patch("sysupdate.utils.aria2.invalidate_cache") as mock_invalidate,
+        ):
+            result = await _install_aria2(console)
 
         assert result is True
         mock_invalidate.assert_called_once_with("aria2c")
@@ -234,15 +244,17 @@ class TestInstallAria2:
 
         mock_process.stdout = mock_stdout_iter()
 
-        with patch(
-            "sysupdate.utils.aria2._detect_install_command",
-            return_value=["sudo", "apt", "install", "-y", "aria2"],
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.utils.aria2._detect_install_command",
+                return_value=["sudo", "apt", "install", "-y", "aria2"],
+            ),
+            patch(
                 "asyncio.create_subprocess_exec",
                 return_value=mock_process,
-            ):
-                result = await _install_aria2(console)
+            ),
+        ):
+            result = await _install_aria2(console)
 
         assert result is False
 
@@ -250,15 +262,17 @@ class TestInstallAria2:
         """Test that exceptions during installation are caught and return False."""
         console = MagicMock()
 
-        with patch(
-            "sysupdate.utils.aria2._detect_install_command",
-            return_value=["sudo", "apt", "install", "-y", "aria2"],
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.utils.aria2._detect_install_command",
+                return_value=["sudo", "apt", "install", "-y", "aria2"],
+            ),
+            patch(
                 "asyncio.create_subprocess_exec",
                 side_effect=PermissionError("sudo requires a password"),
-            ):
-                result = await _install_aria2(console)
+            ),
+        ):
+            result = await _install_aria2(console)
 
         assert result is False
 
@@ -275,16 +289,18 @@ class TestInstallAria2:
 
         mock_process.stdout = mock_stdout_iter()
 
-        with patch(
-            "sysupdate.utils.aria2._detect_install_command",
-            return_value=["sudo", "apt", "install", "-y", "aria2"],
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.utils.aria2._detect_install_command",
+                return_value=["sudo", "apt", "install", "-y", "aria2"],
+            ),
+            patch(
                 "asyncio.create_subprocess_exec",
                 return_value=mock_process,
-            ):
-                with patch("sysupdate.utils.aria2.invalidate_cache") as mock_invalidate:
-                    await _install_aria2(console)
+            ),
+            patch("sysupdate.utils.aria2.invalidate_cache") as mock_invalidate,
+        ):
+            await _install_aria2(console)
 
         mock_invalidate.assert_called_once_with("aria2c")
 
@@ -301,15 +317,17 @@ class TestInstallAria2:
 
         mock_process.stdout = mock_stdout_iter()
 
-        with patch(
-            "sysupdate.utils.aria2._detect_install_command",
-            return_value=["sudo", "apt", "install", "-y", "aria2"],
-        ):
-            with patch(
+        with (
+            patch(
+                "sysupdate.utils.aria2._detect_install_command",
+                return_value=["sudo", "apt", "install", "-y", "aria2"],
+            ),
+            patch(
                 "asyncio.create_subprocess_exec",
                 return_value=mock_process,
-            ):
-                with patch("sysupdate.utils.aria2.invalidate_cache") as mock_invalidate:
-                    await _install_aria2(console)
+            ),
+            patch("sysupdate.utils.aria2.invalidate_cache") as mock_invalidate,
+        ):
+            await _install_aria2(console)
 
         mock_invalidate.assert_not_called()

@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
+import importlib
 import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from ..updaters.base import Package
+    # Static-only imports: they give the lazy re-exports below their real types.
+    from sysupdate.updaters.apt_parsing import (
+        AptUpdateProgressTracker,
+        AptUpgradeProgressTracker,
+    )
+    from sysupdate.updaters.base import Package
+    from sysupdate.updaters.dnf_parsing import (
+        DnfUpgradeProgressTracker,
+        parse_dnf_check_output,
+    )
+
+__all__ = [
+    "AptUpdateProgressTracker",
+    "AptUpgradeProgressTracker",
+    "DnfUpgradeProgressTracker",
+    "clean_flatpak_ref",
+    "parse_apt_output",
+    "parse_dnf_check_output",
+    "parse_flatpak_output",
+]
 
 # Import at runtime to avoid circular import - use lazy import in function
 # FLATPAK_SKIP_PATTERNS will be imported from flatpak module when needed
@@ -28,6 +48,10 @@ def clean_flatpak_ref(ref: str) -> str:
     (``ai_rocks/x86_64``), and full refs with an ``app/`` or ``runtime/``
     kind prefix (``app/org.mozilla.firefox/x86_64/stable``). Returns the
     final dotted segment of the app ID, or the bare name if undotted.
+
+
+    Returns:
+        Display-friendly app name: the final dotted segment of the app ID.
     """
     ref = ref.strip()
     if not ref:
@@ -39,8 +63,7 @@ def clean_flatpak_ref(ref: str) -> str:
 
 
 def parse_apt_output(output: str) -> list[Package]:
-    """
-    Parse APT output to extract package information.
+    """Parse APT output to extract package information.
 
     Looks for patterns like:
     - "Unpacking package (version) over (old_version)"
@@ -51,9 +74,10 @@ def parse_apt_output(output: str) -> list[Package]:
 
     Returns:
         List of Package objects
+
     """
-    # Import here to avoid circular dependency
-    from ..updaters.base import Package, PackageStatus
+    # Deferred: sysupdate.updaters imports this module, so a top-level import cycles.
+    from sysupdate.updaters.base import Package, PackageStatus  # noqa: PLC0415
 
     packages: dict[str, Package] = {}
 
@@ -88,8 +112,7 @@ def parse_apt_output(output: str) -> list[Package]:
 
 
 def parse_flatpak_output(output: str) -> list[Package]:
-    """
-    Parse Flatpak output to extract application information.
+    r"""Parse Flatpak output to extract application information.
 
     Looks for patterns like:
     - Numbered list: "1. org.mozilla.Firefox stable"
@@ -100,10 +123,11 @@ def parse_flatpak_output(output: str) -> list[Package]:
 
     Returns:
         List of Package objects
+
     """
-    # Import here to avoid circular dependency
-    from ..updaters.base import Package, PackageStatus
-    from ..updaters.flatpak import FLATPAK_SKIP_PATTERNS
+    # Deferred: sysupdate.updaters imports this module, so a top-level import cycles.
+    from sysupdate.updaters.base import Package, PackageStatus  # noqa: PLC0415
+    from sysupdate.updaters.flatpak import FLATPAK_SKIP_PATTERNS  # noqa: PLC0415
 
     packages: dict[str, Package] = {}
 
@@ -165,12 +189,18 @@ _COMPAT_REEXPORTS = {
 }
 
 
-def __getattr__(name: str):  # noqa: E302
-    """Lazy re-exports for backwards compatibility."""
+def __getattr__(name: str) -> object:
+    """Lazy re-exports for backwards compatibility.
+
+    Returns:
+        The attribute re-exported from the module that defines it.
+
+    Raises:
+        AttributeError: If the name is not a lazy re-export.
+    """
     if name in _COMPAT_REEXPORTS:
         module_path, attr_name = _COMPAT_REEXPORTS[name]
-        import importlib
-
         module = importlib.import_module(module_path)
         return getattr(module, attr_name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    msg = f"module {__name__!r} has no attribute {name!r}"
+    raise AttributeError(msg)

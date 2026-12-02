@@ -41,12 +41,18 @@ def user_exec_context() -> tuple[dict[str, Any], str | None]:
 
 
 def runs_as_root(exec_kwargs: dict[str, Any]) -> bool:
-    """True when commands run with these kwargs would execute as root."""
+    """Return True when commands run with these kwargs would execute as root."""
     return "user" not in exec_kwargs and os.geteuid() == 0
 
 
 def user_home(exec_kwargs: dict[str, Any]) -> str:
-    """Home directory of the user the commands run as."""
+    """Home directory of the user the commands run as.
+
+    Returns:
+        Home directory path: HOME from the exec environment, else the
+        current user's home.
+
+    """
     env = exec_kwargs.get("env")
     if env and env.get("HOME"):
         return str(env["HOME"])

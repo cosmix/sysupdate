@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 import warnings
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-from typing import TextIO
+from typing import Self, TextIO
 
 
 def _get_log_dir() -> Path:
@@ -17,6 +16,10 @@ def _get_log_dir() -> Path:
 
     Uses /var/log/sysupdate/ when running as root.
     Falls back to XDG_STATE_HOME/sysupdate/logs/ for non-root.
+
+
+    Returns:
+        Log directory: /var/log/sysupdate for root, else the user state logs directory.
     """
     if os.geteuid() == 0:
         return Path("/var/log/sysupdate")
@@ -45,6 +48,7 @@ def get_log_path(suffix: str = "") -> Path:
     Raises:
         RuntimeError: If the log directory path resolves through a symlink
             to an unexpected location (potential symlink attack).
+
     """
     log_dir = _get_log_dir()
     log_dir.mkdir(parents=True, mode=0o750, exist_ok=True)
@@ -57,22 +61,22 @@ def get_log_path(suffix: str = "") -> Path:
         )
         raise RuntimeError(msg)
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
     filename = f"sysupdate_{timestamp}"
     if suffix:
         filename = f"{filename}_{suffix}"
     return log_dir / f"{filename}.log"
 
 
-def setup_logging(verbose: bool = False) -> logging.Logger:
-    """
-    Set up logging for the application.
+def setup_logging(*, verbose: bool = False) -> logging.Logger:
+    """Set up logging for the application.
 
     Args:
         verbose: If True, also log to console
 
     Returns:
         Configured logger instance
+
     """
     logger = logging.getLogger("sysupdate")
     logger.setLevel(logging.DEBUG)
@@ -119,10 +123,10 @@ class UpdateLogger:
             os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW,
             0o640,
         )
-        self._file: TextIO = io.open(fd, "w", closefd=True)
+        self._file: TextIO = os.fdopen(fd, "w", closefd=True)
         self.lines: deque[str] = deque(maxlen=1000)
 
-    def __enter__(self) -> UpdateLogger:
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(

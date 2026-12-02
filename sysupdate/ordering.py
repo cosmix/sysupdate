@@ -18,8 +18,9 @@ class OrderGate:
     async def wait_for(self, after: Iterable[str]) -> str | None:
         """Wait for the running predecessors in ``after``.
 
-        Returns a skip message naming the first predecessor that failed, or
-        ``None`` when every predecessor succeeded (or none was running).
+        Returns:
+            A skip message naming the first predecessor that failed, or
+            ``None`` when every predecessor succeeded (or none was running).
         """
         waits = [label for label in after if label in self._done]
         for label in waits:
@@ -29,7 +30,7 @@ class OrderGate:
                 return f"skipped: {label} update failed"
         return None
 
-    def done(self, label: str, success: bool) -> None:
+    def done(self, label: str, *, success: bool) -> None:
         """Mark ``label`` finished; call from a ``finally`` so waiters wake."""
         self._succeeded[label] = success
         self._done[label].set()

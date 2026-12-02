@@ -8,7 +8,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.prompt import Confirm
 
-from ..banner import (
+from sysupdate.banner import (
     DEFAULT_ACCENT,
     ERROR_STYLE,
     INFO_STYLE,
@@ -16,6 +16,7 @@ from ..banner import (
     WARNING_STYLE,
     gradient_rule,
 )
+
 from . import invalidate_cache
 
 
@@ -25,6 +26,7 @@ def _detect_install_command() -> list[str] | None:
     Returns:
         Install command as a list of strings, or None if no supported
         package manager is found.
+
     """
     if shutil.which("apt"):
         return ["sudo", "apt", "install", "-y", "aria2"]
@@ -54,6 +56,7 @@ async def prompt_install_aria2(console: Console) -> bool:
 
     Returns:
         True if aria2 is now available, False otherwise.
+
     """
     use_ascii = "utf" not in (console.encoding or "").lower()
     bolt = "!" if use_ascii else "⚡"
@@ -63,7 +66,7 @@ async def prompt_install_aria2(console: Console) -> bool:
     hint = _install_hint()
 
     console.print()
-    console.print(gradient_rule(48, use_ascii, indent=2))
+    console.print(gradient_rule(48, use_ascii=use_ascii, indent=2))
     console.print()
     console.print(
         f"  [bold {WARNING_STYLE}]{bolt} aria2c is not installed[/]"
@@ -75,7 +78,7 @@ async def prompt_install_aria2(console: Console) -> bool:
     console.print()
     console.print(f"  Install manually [dim]{sep}[/] [bold]{hint}[/]")
     console.print()
-    console.print(gradient_rule(48, use_ascii, indent=2))
+    console.print(gradient_rule(48, use_ascii=use_ascii, indent=2))
     console.print()
 
     # Without a TTY there is nobody to answer: skip the prompt
@@ -86,7 +89,8 @@ async def prompt_install_aria2(console: Console) -> bool:
             install = await loop.run_in_executor(
                 None,
                 lambda: Confirm.ask(
-                    f"  [bold {DEFAULT_ACCENT}]Install aria2 now?[/] [dim](takes a few seconds)[/]",
+                    f"  [bold {DEFAULT_ACCENT}]Install aria2 now?[/]"
+                    " [dim](takes a few seconds)[/]",
                     console=console,
                     default=True,
                 ),
@@ -111,6 +115,7 @@ async def _install_aria2(console: Console) -> bool:
 
     Returns:
         True if installation succeeded, False otherwise.
+
     """
     cmd = _detect_install_command()
     if cmd is None:
@@ -141,23 +146,7 @@ async def _install_aria2(console: Console) -> bool:
 
         returncode = await process.wait()
 
-        if returncode == 0:
-            invalidate_cache("aria2c")
-            console.print()
-            console.print(f"  [bold {SUCCESS_STYLE}]✓ aria2 installed successfully![/]")
-            console.print("  [dim]Parallel downloads are now enabled.[/]")
-            console.print()
-            return True
-        else:
-            console.print()
-            console.print(f"  [bold {ERROR_STYLE}]✗ Failed to install aria2.[/]")
-            console.print(
-                "  [dim]Continuing without aria2. Downloads will be slower![/]"
-            )
-            console.print()
-            return False
-
-    except Exception as e:
+    except (OSError, UnicodeDecodeError) as e:
         console.print()
         console.print(
             f"  [bold {ERROR_STYLE}]✗ Installation error: {escape(str(e))}[/]"
@@ -165,3 +154,16 @@ async def _install_aria2(console: Console) -> bool:
         console.print("  [dim]Continuing without aria2. Downloads will be slower![/]")
         console.print()
         return False
+
+    if returncode == 0:
+        invalidate_cache("aria2c")
+        console.print()
+        console.print(f"  [bold {SUCCESS_STYLE}]✓ aria2 installed successfully![/]")
+        console.print("  [dim]Parallel downloads are now enabled.[/]")
+        console.print()
+        return True
+    console.print()
+    console.print(f"  [bold {ERROR_STYLE}]✗ Failed to install aria2.[/]")
+    console.print("  [dim]Continuing without aria2. Downloads will be slower![/]")
+    console.print()
+    return False

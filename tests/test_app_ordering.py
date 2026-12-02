@@ -30,7 +30,8 @@ class FakeUpdater:
         await asyncio.sleep(self._delay)
         self._log.append(f"end:{self._label}")
         if self._raises:
-            raise RuntimeError("boom")
+            msg = "boom"
+            raise RuntimeError(msg)
         return UpdateResult(
             success=self._success,
             packages=[Package(f"{self._label}-pkg")],
@@ -61,7 +62,7 @@ class TestOrderGate:
 
     async def test_failed_predecessor_gives_skip_message(self):
         gate = OrderGate(["A", "B"])
-        gate.done("A", False)
+        gate.done("A", success=False)
         assert await gate.wait_for(("A",)) == "skipped: A update failed"
 
 

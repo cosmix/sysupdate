@@ -27,6 +27,7 @@ async def command_available(command: str, *args: str) -> bool:
 
     Returns:
         True if the command executes successfully, False otherwise.
+
     """
     cache_key = (command, args)
     if cache_key in _availability_cache:
@@ -44,7 +45,7 @@ async def command_available(command: str, *args: str) -> bool:
         )
         await proc.wait()
         result = proc.returncode == 0
-    except Exception:
+    except (OSError, ValueError):
         result = False
 
     _availability_cache[cache_key] = (result, time.monotonic())
@@ -61,6 +62,7 @@ def invalidate_cache(command: str | None = None) -> None:
 
     Args:
         command: Specific command to invalidate. If None, clears entire cache.
+
     """
     if command is None:
         _availability_cache.clear()
@@ -71,11 +73,11 @@ def invalidate_cache(command: str | None = None) -> None:
 
 
 __all__ = [
+    "command_available",
+    "command_on_path",
+    "get_log_path",
+    "invalidate_cache",
     "parse_apt_output",
     "parse_flatpak_output",
     "setup_logging",
-    "get_log_path",
-    "command_available",
-    "command_on_path",
-    "invalidate_cache",
 ]

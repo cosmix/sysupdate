@@ -152,9 +152,7 @@ class TestCleanFlatpakRef:
 
     def test_dotted_id_with_arch_and_branch(self):
         """A dotted ID with arch/branch returns its final segment."""
-        assert (
-            clean_flatpak_ref("org.mozilla.firefox/x86_64/stable") == "firefox"
-        )
+        assert clean_flatpak_ref("org.mozilla.firefox/x86_64/stable") == "firefox"
 
     def test_dotted_id_with_arch_only(self):
         """A dotted ID missing the branch still strips the arch."""
@@ -162,17 +160,12 @@ class TestCleanFlatpakRef:
 
     def test_app_kind_prefix(self):
         """A full ref with the 'app/' kind prefix is handled."""
-        assert (
-            clean_flatpak_ref("app/org.mozilla.firefox/x86_64/stable")
-            == "firefox"
-        )
+        assert clean_flatpak_ref("app/org.mozilla.firefox/x86_64/stable") == "firefox"
 
     def test_runtime_kind_prefix(self):
         """A full ref with the 'runtime/' kind prefix is handled."""
         assert (
-            clean_flatpak_ref(
-                "runtime/org.freedesktop.Platform/x86_64/22.08"
-            )
+            clean_flatpak_ref("runtime/org.freedesktop.Platform/x86_64/22.08")
             == "Platform"
         )
 
@@ -236,7 +229,9 @@ class TestAptUpgradeProgressTracker:
         assert tracker.total_packages == 5
 
         # Then track downloads
-        result = tracker.parse_line("Get:1 http://archive.ubuntu.com libssl3 3.0.13 [1,234 kB]")
+        result = tracker.parse_line(
+            "Get:1 http://archive.ubuntu.com libssl3 3.0.13 [1,234 kB]"
+        )
 
         assert result is not None
         assert result["phase"] == "downloading"
@@ -270,12 +265,16 @@ class TestAptUpgradeProgressTracker:
 
         tracker.parse_line("10 upgraded, 0 newly installed, 0 to remove.")
 
-        result1 = tracker.parse_line("Get:5 http://archive.ubuntu.com pkg5 1.0 [100 kB]")
+        result1 = tracker.parse_line(
+            "Get:5 http://archive.ubuntu.com pkg5 1.0 [100 kB]"
+        )
         assert result1 is not None
         assert result1["progress"] == 0.25  # 5/10 * 0.5
 
         # Earlier package should not decrease progress
-        result2 = tracker.parse_line("Get:3 http://archive.ubuntu.com pkg3 1.0 [100 kB]")
+        result2 = tracker.parse_line(
+            "Get:3 http://archive.ubuntu.com pkg3 1.0 [100 kB]"
+        )
         assert result2 is None  # No update because progress would decrease
 
     def test_removes_architecture_suffix(self):
@@ -283,7 +282,9 @@ class TestAptUpgradeProgressTracker:
         tracker = AptUpgradeProgressTracker()
 
         tracker.parse_line("2 upgraded, 0 newly installed, 0 to remove.")
-        tracker.parse_line("Get:1 http://archive.ubuntu.com libssl3:amd64 3.0.13 [100 kB]")
+        tracker.parse_line(
+            "Get:1 http://archive.ubuntu.com libssl3:amd64 3.0.13 [100 kB]"
+        )
 
         assert tracker.current_package == "libssl3"
 
@@ -348,7 +349,9 @@ class TestAptUpgradeProgressTracker:
         assert tracker.total_packages == 3
 
         # Go straight to unpacking (no Get: lines)
-        result = tracker.parse_line("Unpacking libssl3:amd64 (3.0.13) over (3.0.11) ...")
+        result = tracker.parse_line(
+            "Unpacking libssl3:amd64 (3.0.13) over (3.0.11) ..."
+        )
 
         assert tracker._using_cache is True
         assert result is not None
@@ -387,7 +390,9 @@ class TestAptUpgradeProgressTracker:
         tracker = AptUpgradeProgressTracker()
 
         # Get: lines before summary
-        result = tracker.parse_line("Get:1 http://archive.ubuntu.com libssl3 3.0.13 [100 kB]")
+        result = tracker.parse_line(
+            "Get:1 http://archive.ubuntu.com libssl3 3.0.13 [100 kB]"
+        )
 
         assert result is not None
         assert result["progress"] > 0.0
@@ -433,7 +438,9 @@ class TestAptUpdateProgressTracker:
         """Test tracking Hit: repository lines."""
         tracker = AptUpdateProgressTracker(estimated_repos=5)
 
-        progress = tracker.parse_line("Hit:1 http://archive.ubuntu.com/ubuntu jammy InRelease")
+        progress = tracker.parse_line(
+            "Hit:1 http://archive.ubuntu.com/ubuntu jammy InRelease"
+        )
 
         assert progress is not None
         assert progress > 0.0
@@ -444,7 +451,9 @@ class TestAptUpdateProgressTracker:
         """Test tracking Get: repository lines."""
         tracker = AptUpdateProgressTracker(estimated_repos=5)
 
-        progress = tracker.parse_line("Get:1 http://security.ubuntu.com jammy-security InRelease [110 kB]")
+        progress = tracker.parse_line(
+            "Get:1 http://security.ubuntu.com jammy-security InRelease [110 kB]"
+        )
 
         assert progress is not None
         assert progress > 0.0
@@ -541,7 +550,8 @@ class TestParseDnfCheckOutput:
 
     def test_skips_metadata_lines(self):
         """Test that metadata lines are skipped."""
-        output = """Last metadata expiration check: 0:15:42 ago on Thu Jan 11 10:00:00 2024.
+        output = """Last metadata expiration check: 0:15:42 ago on \
+Thu Jan 11 10:00:00 2024.
 Metadata cache created recently.
 
 kernel.x86_64    6.6.9-200.fc39    updates
@@ -644,7 +654,10 @@ class TestDnfUpgradeProgressTracker:
         # Enter install phase
         tracker.parse_line("Running transaction")
 
-        result = tracker.parse_line("  Upgrading        : openssl-libs-3.1.4-2.fc39.x86_64                       1/4")
+        result = tracker.parse_line(
+            "  Upgrading        : openssl-libs-3.1.4-2.fc39.x86_64"
+            "                       1/4"
+        )
 
         assert result is not None
         assert result["phase"] == "installing"
@@ -697,12 +710,16 @@ class TestDnfUpgradeProgressTracker:
         assert result["progress"] == 0.5
 
         # Installation
-        result = tracker.parse_line("  Upgrading        : pkg1-1.0.x86_64                       1/4")
+        result = tracker.parse_line(
+            "  Upgrading        : pkg1-1.0.x86_64                       1/4"
+        )
         assert result is not None
         assert result["phase"] == "installing"
         assert result["progress"] == 0.75
 
-        result = tracker.parse_line("  Upgrading        : pkg2-1.0.x86_64                       2/4")
+        result = tracker.parse_line(
+            "  Upgrading        : pkg2-1.0.x86_64                       2/4"
+        )
         assert result is not None
         assert result["progress"] == 1.0
 
@@ -734,7 +751,9 @@ class TestDnfUpgradeProgressTracker:
         result = tracker.parse_line("Transaction Summary")
         assert result is None
 
-        result = tracker.parse_line("================================================================================")
+        result = tracker.parse_line(
+            "================================================================================"
+        )
         assert result is None
 
         result = tracker.parse_line("Total download size: 170 M")

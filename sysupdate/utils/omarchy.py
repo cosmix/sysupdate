@@ -13,7 +13,11 @@ OMARCHY_PACMAN_ENV = ("OMARCHY_ALLOW_DIRECT_PACMAN=1",)
 
 
 def find_omarchy_migrate(search_path: str | None, home: str) -> str | None:
-    """Locate the ``omarchy-migrate`` script, or ``None`` when not installed."""
+    """Locate the ``omarchy-migrate`` script, or ``None`` when not installed.
+
+    Returns:
+        Path to the omarchy-migrate script, or None when not found.
+    """
     found = shutil.which("omarchy-migrate", path=search_path)
     if found:
         return found
@@ -30,6 +34,6 @@ def find_omarchy_migrate(search_path: str | None, home: str) -> str | None:
 
 
 def is_omarchy() -> bool:
-    """True when Omarchy is installed for the invoking user."""
+    """Return True when Omarchy is installed for the invoking user."""
     kwargs, search_path = user_exec_context()
     return find_omarchy_migrate(search_path, user_home(kwargs)) is not None

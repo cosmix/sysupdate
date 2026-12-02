@@ -1,4 +1,7 @@
-"""Tests for sysupdate.utils.logging: _get_log_dir, get_log_path, UpdateLogger, setup_logging."""
+"""Tests for sysupdate.utils.logging.
+
+Covers _get_log_dir, get_log_path, UpdateLogger and setup_logging.
+"""
 
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ from sysupdate.utils.logging import (
 # _get_log_dir
 # ---------------------------------------------------------------------------
 
+
 class TestGetLogDir:
     """Tests for _get_log_dir privilege and XDG logic."""
 
@@ -32,22 +36,28 @@ class TestGetLogDir:
 
     def test_non_root_default_path(self):
         """Non-root without XDG_STATE_HOME should use ~/.local/state/sysupdate/logs."""
-        with patch("os.geteuid", return_value=1000), \
-             patch.dict(os.environ, {}, clear=True):
+        with (
+            patch("os.geteuid", return_value=1000),
+            patch.dict(os.environ, {}, clear=True),
+        ):
             result = _get_log_dir()
         assert result == Path.home() / ".local" / "state" / "sysupdate" / "logs"
 
     def test_non_root_xdg_override(self):
         """XDG_STATE_HOME should override the default state directory."""
-        with patch("os.geteuid", return_value=1000), \
-             patch.dict(os.environ, {"XDG_STATE_HOME": "/custom/state"}, clear=True):
+        with (
+            patch("os.geteuid", return_value=1000),
+            patch.dict(os.environ, {"XDG_STATE_HOME": "/custom/state"}, clear=True),
+        ):
             result = _get_log_dir()
         assert result == Path("/custom/state/sysupdate/logs")
 
     def test_non_root_empty_xdg_uses_default(self):
         """An empty XDG_STATE_HOME string should fall through to the default."""
-        with patch("os.geteuid", return_value=1000), \
-             patch.dict(os.environ, {"XDG_STATE_HOME": ""}, clear=True):
+        with (
+            patch("os.geteuid", return_value=1000),
+            patch.dict(os.environ, {"XDG_STATE_HOME": ""}, clear=True),
+        ):
             result = _get_log_dir()
         assert result == Path.home() / ".local" / "state" / "sysupdate" / "logs"
 
@@ -55,6 +65,7 @@ class TestGetLogDir:
 # ---------------------------------------------------------------------------
 # get_log_path
 # ---------------------------------------------------------------------------
+
 
 class TestGetLogPath:
     """Tests for get_log_path timestamped filename generation."""
@@ -72,14 +83,18 @@ class TestGetLogPath:
         with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
             path = get_log_path("flatpak")
         pattern = r"^sysupdate_\d{8}_\d{6}_flatpak\.log$"
-        assert re.match(pattern, path.name), f"Filename {path.name!r} does not match expected pattern"
+        assert re.match(pattern, path.name), (
+            f"Filename {path.name!r} does not match expected pattern"
+        )
 
     def test_filename_format_without_suffix(self, tmp_path: Path):
         """An empty suffix should produce sysupdate_YYYYMMDD_HHMMSS.log."""
         with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
             path = get_log_path()
         pattern = r"^sysupdate_\d{8}_\d{6}\.log$"
-        assert re.match(pattern, path.name), f"Filename {path.name!r} does not match expected pattern"
+        assert re.match(pattern, path.name), (
+            f"Filename {path.name!r} does not match expected pattern"
+        )
 
     def test_directory_mode(self, tmp_path: Path):
         """Created directory should have mode 0o750."""
@@ -103,28 +118,35 @@ class TestGetLogPath:
 # UpdateLogger
 # ---------------------------------------------------------------------------
 
+
 class TestUpdateLogger:
     """Tests for UpdateLogger context manager, log_line, buffer, and close."""
 
     def test_context_manager_enter_returns_self(self, tmp_path: Path):
         """__enter__ should return the UpdateLogger instance."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("test") as logger:
-                assert isinstance(logger, UpdateLogger)
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("test") as logger,
+        ):
+            assert isinstance(logger, UpdateLogger)
 
     def test_context_manager_closes_file(self, tmp_path: Path):
         """__exit__ should close the underlying file."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("test") as logger:
-                pass
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("test") as logger,
+        ):
+            pass
         assert logger._file.closed
 
     def test_log_writes_to_file(self, tmp_path: Path):
         """log() should append the line (plus newline) to the log file."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("write") as logger:
-                logger.log("hello world")
-                logger.log("second line")
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("write") as logger,
+        ):
+            logger.log("hello world")
+            logger.log("second line")
 
         content = logger.log_path.read_text()
         assert "hello world\n" in content
@@ -132,19 +154,23 @@ class TestUpdateLogger:
 
     def test_log_appends_to_deque(self, tmp_path: Path):
         """log() should also append lines to the in-memory deque."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("deque") as logger:
-                logger.log("first")
-                logger.log("second")
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("deque") as logger,
+        ):
+            logger.log("first")
+            logger.log("second")
 
         assert list(logger.lines) == ["first", "second"]
 
     def test_deque_maxlen_1000(self, tmp_path: Path):
         """The circular buffer should cap at 1000 entries."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("cap") as logger:
-                for i in range(1050):
-                    logger.log(f"line-{i}")
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("cap") as logger,
+        ):
+            for i in range(1050):
+                logger.log(f"line-{i}")
 
         assert len(logger.lines) == 1000
         # Oldest 50 lines should have been evicted
@@ -180,22 +206,28 @@ class TestUpdateLogger:
 
     def test_log_path_attribute(self, tmp_path: Path):
         """The log_path attribute should point inside the configured log directory."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("path") as logger:
-                assert logger.log_path.parent == tmp_path
-                assert "path" in logger.log_path.name
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("path") as logger,
+        ):
+            assert logger.log_path.parent == tmp_path
+            assert "path" in logger.log_path.name
 
     def test_name_attribute(self, tmp_path: Path):
         """The name attribute should match the constructor argument."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("myname") as logger:
-                assert logger.name == "myname"
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("myname") as logger,
+        ):
+            assert logger.name == "myname"
 
     def test_file_permissions(self, tmp_path: Path):
         """Log files should be created with mode 0o640."""
-        with patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path):
-            with UpdateLogger("perms") as logger:
-                pass
+        with (
+            patch("sysupdate.utils.logging._get_log_dir", return_value=tmp_path),
+            UpdateLogger("perms") as logger,
+        ):
+            pass
 
         mode = logger.log_path.stat().st_mode & 0o777
         assert mode == 0o640
@@ -204,6 +236,7 @@ class TestUpdateLogger:
 # ---------------------------------------------------------------------------
 # setup_logging
 # ---------------------------------------------------------------------------
+
 
 class TestSetupLogging:
     """Tests for setup_logging handler configuration."""
@@ -280,7 +313,9 @@ class TestSetupLogging:
 
         try:
             stream_handler = next(
-                h for h in logger.handlers if isinstance(h, logging.StreamHandler)
+                h
+                for h in logger.handlers
+                if isinstance(h, logging.StreamHandler)
                 and not isinstance(h, logging.FileHandler)
             )
             assert stream_handler.level == logging.INFO

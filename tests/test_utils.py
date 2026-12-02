@@ -8,18 +8,15 @@ from sysupdate.utils import command_available, command_on_path
 class TestCommandAvailable:
     """Tests for command_available function."""
 
-
     async def test_available_command(self):
         """Test that available commands return True."""
         result = await command_available("which", "ls")
         assert result is True
 
-
     async def test_unavailable_command(self):
         """Test that unavailable commands return False."""
         result = await command_available("nonexistent_command_12345")
         assert result is False
-
 
     async def test_caching_works(self):
         """Test that results are cached and reused."""
@@ -42,7 +39,6 @@ class TestCommandAvailable:
         # Cache should still have only one entry
         assert len(_availability_cache) == 1
 
-
     async def test_different_commands_cached_separately(self):
         """Test that different commands are cached separately."""
         from sysupdate.utils import _availability_cache
@@ -61,7 +57,6 @@ class TestCommandAvailable:
         assert ("which", ("cat",)) in _availability_cache
         assert len(_availability_cache) == 2
 
-
     async def test_different_args_cached_separately(self):
         """Test that same command with different args are cached separately."""
         from sysupdate.utils import _availability_cache
@@ -76,7 +71,6 @@ class TestCommandAvailable:
         assert ("test", ("-f", "/bin/ls")) in _availability_cache
         assert ("test", ("-d", "/tmp")) in _availability_cache
         assert len(_availability_cache) == 2
-
 
     async def test_cache_negative_results(self):
         """Test that negative results are also cached."""

@@ -7,10 +7,10 @@ import pytest
 def clear_availability_cache():
     """Clear the command availability cache before each test."""
     from sysupdate.utils import _availability_cache
+
     _availability_cache.clear()
     yield
     _availability_cache.clear()
-
 
 
 @pytest.fixture
@@ -41,8 +41,12 @@ The following packages will be upgraded:
 5 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
 Need to get 15.2 MB of archives.
 After this operation, 0 B of additional disk space will be used.
-Get:1 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 libssl3 amd64 3.0.13-0ubuntu1 [1,234 kB]
-Get:2 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 openssl amd64 3.0.13-0ubuntu1 [987 kB]
+Get:1 http://archive.ubuntu.com/ubuntu jammy-updates/main \
+amd64 libssl3 amd64 3.0.13-0ubuntu1 \
+[1,234 kB]
+Get:2 http://archive.ubuntu.com/ubuntu jammy-updates/main \
+amd64 openssl amd64 3.0.13-0ubuntu1 \
+[987 kB]
 Fetched 15.2 MB in 3s (5,067 kB/s)
 (Reading database ... 250000 files and directories currently installed.)
 Preparing to unpack .../libssl3_3.0.13-0ubuntu1_amd64.deb ...
@@ -169,7 +173,7 @@ def dnf_no_updates_output():
 
 @pytest.fixture
 def dnf_upgrade_output():
-    """Sample DNF upgrade output during actual update with download and transaction phases."""
+    """Sample DNF upgrade output with download and transaction phases."""
     return """Dependencies resolved.
 ================================================================================
  Package                 Arch        Version                 Repository    Size
