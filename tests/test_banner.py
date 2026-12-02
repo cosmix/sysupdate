@@ -73,6 +73,9 @@ class TestLogoArt:
     def test_figlet_logo_narrower_than_block_logo(self):
         assert len(FIGLET_LOGO[0]) < len(BLOCK_LOGO[0])
 
+    def test_block_logo_uses_shadow_chars(self):
+        assert any(ch in banner.SHADOW_CHARS for line in BLOCK_LOGO for ch in line)
+
 
 class TestGradientMath:
     """Gradient sampling and sheen falloff."""
