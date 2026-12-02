@@ -6,8 +6,9 @@ import logging
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING
 
+import aiohttp
 from packaging.version import InvalidVersion, Version
 
 from .binary import (
@@ -17,9 +18,58 @@ from .binary import (
     replace_binary,
 )
 from .checksum import compute_sha256, parse_sha256sums, verify_checksum
-from .github import GitHubClient, Release
+from .github import GitHubClient, Release, ReleaseAsset
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
+
+# Failures the update flow can legitimately hit (network, filesystem, subprocess,
+# malformed release data, missing binary). TimeoutError is covered by OSError.
+UPDATE_ERRORS = (aiohttp.ClientError, OSError, RuntimeError, ValueError)
+
+CHECKSUMS_ASSET_NAME = "SHA256SUMS.txt"
+
+
+class _UpdateError(Exception):
+    """A failed update step carrying the message shown to the user."""
+
+
+def _no_progress(message: str, percent: float) -> None:
+    """Ignore progress reports when the caller supplied no callback."""
+
+
+def _find_assets(
+    release: Release, binary_name: str, arch: str
+) -> tuple[ReleaseAsset, ReleaseAsset]:
+    """Locate the binary and checksum assets of a release.
+
+    Returns:
+        Tuple of (binary asset, checksums asset).
+
+    Raises:
+        _UpdateError: If either asset is missing.
+
+    """
+    binary_asset = None
+    checksums_asset = None
+    for asset in release.assets:
+        if asset.name == binary_name:
+            binary_asset = asset
+        elif asset.name == CHECKSUMS_ASSET_NAME:
+            checksums_asset = asset
+
+    if binary_asset is None:
+        msg = (
+            f"Binary asset '{binary_name}' not found in release. "
+            f"Your architecture ({arch}) may not be supported."
+        )
+        raise _UpdateError(msg)
+    if checksums_asset is None:
+        msg = f"{CHECKSUMS_ASSET_NAME} not found in release assets"
+        raise _UpdateError(msg)
+    return binary_asset, checksums_asset
 
 
 @dataclass
@@ -58,6 +108,7 @@ class SelfUpdater:
 
         Returns:
             UpdateCheckResult with availability information
+
         """
         try:
             async with self._github_client as client:
@@ -83,7 +134,7 @@ class SelfUpdater:
                     error_message="",
                 )
 
-        except Exception as e:
+        except UPDATE_ERRORS as e:
             return UpdateCheckResult(
                 current_version=current_version,
                 latest_version=None,
@@ -105,13 +156,15 @@ class SelfUpdater:
 
         Returns:
             True if latest is newer than current, False otherwise
+
         """
         try:
             current_ver = Version(current)
             latest_ver = Version(latest)
-            return latest_ver > current_ver
         except InvalidVersion:
             return self._compare_dotted_versions(current, latest)
+        else:
+            return latest_ver > current_ver
 
     @staticmethod
     def _compare_dotted_versions(current: str, latest: str) -> bool:
@@ -126,6 +179,7 @@ class SelfUpdater:
 
         Returns:
             True if latest is newer than current, False otherwise
+
         """
         current_parts = current.split(".")
         latest_parts = latest.split(".")
@@ -135,7 +189,7 @@ class SelfUpdater:
         current_parts.extend(["0"] * (max_len - len(current_parts)))
         latest_parts.extend(["0"] * (max_len - len(latest_parts)))
 
-        for cur_part, lat_part in zip(current_parts, latest_parts):
+        for cur_part, lat_part in zip(current_parts, latest_parts, strict=True):
             try:
                 cur_num = int(cur_part)
                 lat_num = int(lat_part)
@@ -172,149 +226,118 @@ class SelfUpdater:
 
         Returns:
             UpdateResult with success status and version information
+
         """
         current_binary_path = get_binary_path()
+        report = progress_callback or _no_progress
 
-        try:
-            # Get system architecture
-            if progress_callback:
-                progress_callback("Detecting system architecture", 5.0)
-
-            arch = get_architecture()
-            expected_binary_name = get_expected_asset_name(arch)
-
-            # Find binary and checksums in release assets
-            if progress_callback:
-                progress_callback("Finding release assets", 10.0)
-
-            binary_asset = None
-            checksums_asset = None
-
-            for asset in release.assets:
-                if asset.name == expected_binary_name:
-                    binary_asset = asset
-                elif asset.name == "SHA256SUMS.txt":
-                    checksums_asset = asset
-
-            if binary_asset is None:
-                return UpdateResult(
-                    success=False,
-                    old_version=current_version,
-                    new_version=release.version,
-                    error_message=(
-                        f"Binary asset '{expected_binary_name}' not found in release. "
-                        f"Your architecture ({arch}) may not be supported."
-                    ),
-                )
-
-            if checksums_asset is None:
-                return UpdateResult(
-                    success=False,
-                    old_version=current_version,
-                    new_version=release.version,
-                    error_message="SHA256SUMS.txt not found in release assets",
-                )
-
-            # Download and verify in temporary directory
-            with tempfile.TemporaryDirectory() as tmpdir:
-                tmpdir_path = Path(tmpdir)
-
-                # Download SHA256SUMS.txt and binary in a single session
-                if progress_callback:
-                    progress_callback("Downloading checksums", 20.0)
-
-                async with self._github_client as client:
-                    checksums_text = await client.download_text(
-                        checksums_asset.download_url
-                    )
-
-                    checksums = parse_sha256sums(checksums_text)
-                    expected_hash = checksums.get(binary_asset.name)
-
-                    if expected_hash is None:
-                        return UpdateResult(
-                            success=False,
-                            old_version=current_version,
-                            new_version=release.version,
-                            error_message=(
-                                f"No checksum found for '{binary_asset.name}' "
-                                "in SHA256SUMS.txt"
-                            ),
-                        )
-
-                    # Download binary
-                    if progress_callback:
-                        progress_callback("Downloading binary", 30.0)
-
-                    new_binary_path = tmpdir_path / binary_asset.name
-
-                    def download_progress(percent: float, message: str) -> None:
-                        """Map download progress to 30-70% range."""
-                        if progress_callback:
-                            mapped_percent = 30.0 + (percent * 0.4)
-                            progress_callback(f"Downloading: {message}", mapped_percent)
-
-                    download_success = await client.download_asset(
-                        binary_asset.download_url,
-                        new_binary_path,
-                        download_progress,
-                    )
-
-                if not download_success:
-                    return UpdateResult(
-                        success=False,
-                        old_version=current_version,
-                        new_version=release.version,
-                        error_message="Failed to download binary",
-                    )
-
-                # Verify checksum
-                if progress_callback:
-                    progress_callback("Verifying checksum", 75.0)
-
-                if not verify_checksum(new_binary_path, expected_hash):
-                    actual_hash = compute_sha256(new_binary_path)
-                    return UpdateResult(
-                        success=False,
-                        old_version=current_version,
-                        new_version=release.version,
-                        error_message=(
-                            f"Checksum verification failed. "
-                            f"Expected: {expected_hash}, Got: {actual_hash}"
-                        ),
-                    )
-
-                # Replace binary
-                if progress_callback:
-                    progress_callback("Replacing binary", 85.0)
-
-                replace_success, replace_error = await replace_binary(
-                    current_binary_path,
-                    new_binary_path,
-                )
-
-                if not replace_success:
-                    return UpdateResult(
-                        success=False,
-                        old_version=current_version,
-                        new_version=release.version,
-                        error_message=replace_error,
-                    )
-
-                if progress_callback:
-                    progress_callback("Update complete", 100.0)
-
-                return UpdateResult(
-                    success=True,
-                    old_version=current_version,
-                    new_version=release.version,
-                    error_message="",
-                )
-
-        except Exception as e:
+        def result(*, success: bool, error_message: str) -> UpdateResult:
             return UpdateResult(
-                success=False,
+                success=success,
                 old_version=current_version,
                 new_version=release.version,
-                error_message=f"Unexpected error during update: {e}",
+                error_message=error_message,
             )
+
+        try:
+            await self._download_verify_replace(current_binary_path, release, report)
+        except _UpdateError as e:
+            return result(success=False, error_message=str(e))
+        except UPDATE_ERRORS as e:
+            return result(
+                success=False, error_message=f"Unexpected error during update: {e}"
+            )
+        else:
+            return result(success=True, error_message="")
+
+    async def _download_verify_replace(
+        self,
+        current_binary_path: Path,
+        release: Release,
+        report: Callable[[str, float], None],
+    ) -> None:
+        """Download the release binary, verify its SHA256, and swap it in.
+
+        Raises:
+            _UpdateError: With a user-facing message when a step fails.
+
+        """
+        report("Detecting system architecture", 5.0)
+        arch = get_architecture()
+        expected_binary_name = get_expected_asset_name(arch)
+
+        report("Finding release assets", 10.0)
+        binary_asset, checksums_asset = _find_assets(
+            release, expected_binary_name, arch
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            new_binary_path = Path(tmpdir) / binary_asset.name
+            expected_hash = await self._download_binary(
+                binary_asset, checksums_asset, new_binary_path, report
+            )
+
+            report("Verifying checksum", 75.0)
+            if not verify_checksum(new_binary_path, expected_hash):
+                actual_hash = compute_sha256(new_binary_path)
+                msg = (
+                    "Checksum verification failed. "
+                    f"Expected: {expected_hash}, Got: {actual_hash}"
+                )
+                raise _UpdateError(msg)
+
+            report("Replacing binary", 85.0)
+            replace_success, replace_error = await replace_binary(
+                current_binary_path,
+                new_binary_path,
+            )
+            if not replace_success:
+                raise _UpdateError(replace_error)
+
+            report("Update complete", 100.0)
+
+    async def _download_binary(
+        self,
+        binary_asset: ReleaseAsset,
+        checksums_asset: ReleaseAsset,
+        dest_path: Path,
+        report: Callable[[str, float], None],
+    ) -> str:
+        """Download SHA256SUMS.txt and the binary in a single session.
+
+        Returns:
+            The expected SHA256 of the binary, from SHA256SUMS.txt.
+
+        Raises:
+            _UpdateError: If the checksum is missing or the download fails.
+
+        """
+        report("Downloading checksums", 20.0)
+
+        async with self._github_client as client:
+            checksums_text = await client.download_text(checksums_asset.download_url)
+            expected_hash = parse_sha256sums(checksums_text).get(binary_asset.name)
+
+            if expected_hash is None:
+                msg = (
+                    f"No checksum found for '{binary_asset.name}' "
+                    f"in {CHECKSUMS_ASSET_NAME}"
+                )
+                raise _UpdateError(msg)
+
+            report("Downloading binary", 30.0)
+
+            def download_progress(percent: float, message: str) -> None:
+                """Map download progress to 30-70% range."""
+                report(f"Downloading: {message}", 30.0 + (percent * 0.4))
+
+            download_success = await client.download_asset(
+                binary_asset.download_url,
+                dest_path,
+                download_progress,
+            )
+
+        if not download_success:
+            msg = "Failed to download binary"
+            raise _UpdateError(msg)
+        return expected_hash

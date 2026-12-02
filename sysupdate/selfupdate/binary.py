@@ -16,6 +16,7 @@ def get_architecture() -> str:
 
     Raises:
         RuntimeError: If architecture is not supported
+
     """
     machine = platform.machine().lower()
 
@@ -28,10 +29,11 @@ def get_architecture() -> str:
 
     arch = arch_map.get(machine)
     if arch is None:
-        raise RuntimeError(
+        msg = (
             f"Unsupported architecture: {machine}. "
             "Supported architectures: x86_64, aarch64"
         )
+        raise RuntimeError(msg)
 
     return arch
 
@@ -50,6 +52,7 @@ def get_binary_path() -> Path:
 
     Raises:
         RuntimeError: If binary cannot be found
+
     """
     # Check PYAPP environment variable first (PyApp sets this to the binary path
     # when PYAPP_PASS_LOCATION=true is enabled during build)
@@ -58,21 +61,24 @@ def get_binary_path() -> Path:
         # PYAPP contains an actual path, not just the flag "1"
         pyapp_binary = Path(pyapp_path)
         if "sysupdate" not in pyapp_binary.name:
-            raise RuntimeError(
+            msg = (
                 f"PYAPP environment variable points to '{pyapp_binary}' which "
                 "does not appear to be a sysupdate binary. "
                 "The filename must contain 'sysupdate'."
             )
+            raise RuntimeError(msg)
         if not pyapp_binary.exists() or not pyapp_binary.is_file():
-            raise RuntimeError(
+            msg = (
                 f"PYAPP environment variable points to '{pyapp_binary}' which "
                 "does not exist or is not a regular file."
             )
+            raise RuntimeError(msg)
         if not os.access(pyapp_binary, os.X_OK):
-            raise RuntimeError(
+            msg = (
                 f"PYAPP environment variable points to '{pyapp_binary}' which "
                 "is not executable."
             )
+            raise RuntimeError(msg)
         return pyapp_binary
 
     # Check parent process (for PyApp: the wrapper that spawned Python)
@@ -88,7 +94,7 @@ def get_binary_path() -> Path:
     # Check sys.executable (for direct PyApp or venv installs)
     if sys.executable:
         exe_path = Path(sys.executable)
-        if exe_path.name in ("sysupdate", "sysupdate.exe"):
+        if exe_path.name in {"sysupdate", "sysupdate.exe"}:
             return exe_path
 
     # Check PATH
@@ -96,10 +102,11 @@ def get_binary_path() -> Path:
     if which_result:
         return Path(which_result).resolve()
 
-    raise RuntimeError(
+    msg = (
         "Could not locate sysupdate binary. "
         "Please ensure sysupdate is installed and in PATH."
     )
+    raise RuntimeError(msg)
 
 
 def get_expected_asset_name(arch: str) -> str:
@@ -110,6 +117,7 @@ def get_expected_asset_name(arch: str) -> str:
 
     Returns:
         Expected asset name format: "sysupdate-linux-{arch}"
+
     """
     return f"sysupdate-linux-{arch}"
 
@@ -122,6 +130,7 @@ def can_write_to_path(path: Path) -> bool:
 
     Returns:
         True if writable, False otherwise
+
     """
     if not path.exists():
         # Check parent directory
@@ -129,6 +138,37 @@ def can_write_to_path(path: Path) -> bool:
 
     # For existing files/directories, check write permission
     return os.access(path, os.W_OK)
+
+
+def _check_replacement_paths(current_path: Path, new_binary_path: Path) -> str:
+    """Validate both binaries and make the new one executable.
+
+    Returns:
+        An error message, or an empty string when replacement may proceed.
+
+    """
+    # Validate current_path points to an actual sysupdate binary
+    if "sysupdate" not in current_path.name:
+        return (
+            f"Refusing to replace '{current_path}': filename does not contain "
+            "'sysupdate'. This safety check prevents overwriting unrelated binaries."
+        )
+
+    if not new_binary_path.exists():
+        return f"New binary does not exist: {new_binary_path}"
+
+    if not new_binary_path.is_file():
+        return f"New binary path is not a file: {new_binary_path}"
+
+    if not current_path.exists():
+        return f"Current binary does not exist: {current_path}"
+
+    # Make new binary executable
+    try:
+        new_binary_path.chmod(0o755)
+    except PermissionError:
+        return f"Cannot make new binary executable: {new_binary_path}"
+    return ""
 
 
 async def replace_binary(
@@ -147,28 +187,11 @@ async def replace_binary(
     Returns:
         Tuple of (success, error_message)
         On success, error_message is empty string
+
     """
-    # Validate current_path points to an actual sysupdate binary
-    if "sysupdate" not in current_path.name:
-        return False, (
-            f"Refusing to replace '{current_path}': filename does not contain "
-            "'sysupdate'. This safety check prevents overwriting unrelated binaries."
-        )
-
-    if not new_binary_path.exists():
-        return False, f"New binary does not exist: {new_binary_path}"
-
-    if not new_binary_path.is_file():
-        return False, f"New binary path is not a file: {new_binary_path}"
-
-    if not current_path.exists():
-        return False, f"Current binary does not exist: {current_path}"
-
-    # Make new binary executable
-    try:
-        new_binary_path.chmod(0o755)
-    except PermissionError:
-        return False, f"Cannot make new binary executable: {new_binary_path}"
+    precheck_error = _check_replacement_paths(current_path, new_binary_path)
+    if precheck_error:
+        return False, precheck_error
 
     # Check if we need sudo
     needs_sudo = not can_write_to_path(current_path)
@@ -176,21 +199,10 @@ async def replace_binary(
     # Create backup path (same directory as current)
     backup_path = current_path.with_suffix(".bak")
 
+    replace = _replace_with_sudo if needs_sudo else _replace_direct
     try:
-        if needs_sudo:
-            # Use sudo for the entire operation
-            success, error = await _replace_with_sudo(
-                current_path, new_binary_path, backup_path
-            )
-        else:
-            # Direct replacement without sudo
-            success, error = await _replace_direct(
-                current_path, new_binary_path, backup_path
-            )
-
-        return success, error
-
-    except Exception as e:
+        return await replace(current_path, new_binary_path, backup_path)
+    except (OSError, UnicodeDecodeError) as e:
         return False, f"Unexpected error during binary replacement: {e}"
 
 
@@ -208,6 +220,7 @@ async def _replace_with_sudo(
 
     Returns:
         Tuple of (success, error_message)
+
     """
     # Step 1: Backup current binary
     proc = await asyncio.create_subprocess_exec(
@@ -262,6 +275,53 @@ async def _replace_with_sudo(
     return True, ""
 
 
+def _move_with_backup(
+    current_path: Path, new_binary_path: Path, backup_path: Path
+) -> tuple[bool, str]:
+    """Back up the current binary, move the new one in, drop the backup.
+
+    Returns:
+        Tuple of (success, error message); the message is empty on success.
+    """
+    try:
+        # Step 1: Backup current binary
+        shutil.move(str(current_path), str(backup_path))
+
+        # Step 2: Move new binary to target location
+        try:
+            shutil.move(str(new_binary_path), str(current_path))
+        except OSError as e:
+            # Restore backup on failure
+            shutil.move(str(backup_path), str(current_path))
+            return False, f"Move failed: {e}. Backup restored."
+
+        # Step 3: Remove backup on success
+        backup_path.unlink(missing_ok=True)
+    except OSError as e:
+        return False, f"Direct replacement failed: {e}"
+    else:
+        return True, ""
+
+
+def _replace_direct_blocking(
+    current_path: Path,
+    new_binary_path: Path,
+    backup_path: Path,
+) -> tuple[bool, str]:
+    """Replace binary without sudo using blocking filesystem calls.
+
+    Returns:
+        Tuple of (success, error message); the message is empty on success.
+    """
+    # Try atomic rename first (works on same filesystem, POSIX atomic)
+    try:
+        new_binary_path.replace(current_path)
+    except OSError:
+        # Rename fails across filesystems; fall back to backup-move-restore
+        return _move_with_backup(current_path, new_binary_path, backup_path)
+    return True, ""
+
+
 async def _replace_direct(
     current_path: Path,
     new_binary_path: Path,
@@ -276,31 +336,8 @@ async def _replace_direct(
 
     Returns:
         Tuple of (success, error_message)
+
     """
-    # Try atomic os.replace() first (works on same filesystem, POSIX atomic)
-    try:
-        os.replace(new_binary_path, current_path)
-        return True, ""
-    except OSError:
-        # os.replace() fails across filesystems; fall back to backup-move-restore
-        pass
-
-    try:
-        # Step 1: Backup current binary
-        shutil.move(str(current_path), str(backup_path))
-
-        # Step 2: Move new binary to target location
-        try:
-            shutil.move(str(new_binary_path), str(current_path))
-        except Exception as e:
-            # Restore backup on failure
-            shutil.move(str(backup_path), str(current_path))
-            return False, f"Move failed: {e}. Backup restored."
-
-        # Step 3: Remove backup on success
-        backup_path.unlink(missing_ok=True)
-
-        return True, ""
-
-    except Exception as e:
-        return False, f"Direct replacement failed: {e}"
+    return await asyncio.to_thread(
+        _replace_direct_blocking, current_path, new_binary_path, backup_path
+    )

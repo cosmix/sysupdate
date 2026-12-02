@@ -9,6 +9,7 @@ from sysupdate.selfupdate.updater import SelfUpdater, UpdateCheckResult, UpdateR
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _make_release(version: str = "2.0.0", tag: str = "v2.0.0") -> Release:
     """Create a Release fixture with sensible defaults."""
     return Release(
@@ -54,6 +55,7 @@ def _make_check_result(
 # ---------------------------------------------------------------------------
 # SelfUpdater.check_for_update tests
 # ---------------------------------------------------------------------------
+
 
 class TestSelfUpdaterCheckForUpdate:
     """Tests for SelfUpdater.check_for_update() method."""
@@ -190,12 +192,15 @@ class TestSelfUpdaterCheckForUpdate:
 # run_self_update orchestrator tests
 # ---------------------------------------------------------------------------
 
+
 class TestRunSelfUpdate:
     """Tests for the run_self_update() orchestrator function."""
 
     @patch("sysupdate.selfupdate.Console")
     @patch("sysupdate.selfupdate.SelfUpdater")
-    async def test_check_only_no_update_returns_0(self, mock_updater_cls, mock_console_cls):
+    async def test_check_only_no_update_returns_0(
+        self, mock_updater_cls, mock_console_cls
+    ):
         """check_only with no update available returns 0."""
         from sysupdate.selfupdate import run_self_update
 
@@ -215,7 +220,9 @@ class TestRunSelfUpdate:
 
     @patch("sysupdate.selfupdate.Console")
     @patch("sysupdate.selfupdate.SelfUpdater")
-    async def test_check_only_update_available_returns_0(self, mock_updater_cls, mock_console_cls):
+    async def test_check_only_update_available_returns_0(
+        self, mock_updater_cls, mock_console_cls
+    ):
         """check_only with update available returns 0 and does not perform update."""
         from sysupdate.selfupdate import run_self_update
 
@@ -411,7 +418,9 @@ class TestRunSelfUpdate:
 
     @patch("sysupdate.selfupdate.Console")
     @patch("sysupdate.selfupdate.SelfUpdater")
-    async def test_no_update_no_latest_version(self, mock_updater_cls, mock_console_cls):
+    async def test_no_update_no_latest_version(
+        self, mock_updater_cls, mock_console_cls
+    ):
         """When latest_version is None but no error, still returns 0 (no update)."""
         from sysupdate.selfupdate import run_self_update
 

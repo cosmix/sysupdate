@@ -1,6 +1,5 @@
 """Tests for self-update module."""
 
-import asyncio
 import os
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -101,7 +100,9 @@ abc123def456  sysupdate-linux-x86_64
         test_file = tmp_path / "test.txt"
         test_file.write_text("Hello, World!")
 
-        expected_hash = "dffd6021bb2bd5b0af676290809ec3a53191dd81c7f70a4b28688a362182986f"
+        expected_hash = (
+            "dffd6021bb2bd5b0af676290809ec3a53191dd81c7f70a4b28688a362182986f"
+        )
 
         assert verify_checksum(test_file, expected_hash) is True
 
@@ -120,7 +121,9 @@ abc123def456  sysupdate-linux-x86_64
         test_file.write_text("Hello, World!")
 
         # Uppercase hash should still match
-        uppercase_hash = "DFFD6021BB2BD5B0AF676290809EC3A53191DD81C7F70A4B28688A362182986F"
+        uppercase_hash = (
+            "DFFD6021BB2BD5B0AF676290809EC3A53191DD81C7F70A4B28688A362182986F"
+        )
 
         assert verify_checksum(test_file, uppercase_hash) is True
 
@@ -152,22 +155,26 @@ class TestBinaryPathDetection:
         mock_binary.chmod(0o755)
 
         # PYAPP is just "1" (no path), should fall through to other checks
-        with patch.dict(os.environ, {"PYAPP": "1"}):
-            # Use a custom ppid that points to a non-sysupdate process
-            with patch("sysupdate.selfupdate.binary.os.getppid", return_value=1):
-                with patch("sys.executable", "/usr/bin/python3"):
-                    with patch("shutil.which", return_value=str(mock_binary)):
-                        result = get_binary_path()
-                        assert result == mock_binary
+        # Use a custom ppid that points to a non-sysupdate process
+        with (
+            patch.dict(os.environ, {"PYAPP": "1"}),
+            patch("sysupdate.selfupdate.binary.os.getppid", return_value=1),
+            patch("sys.executable", "/usr/bin/python3"),
+            patch("shutil.which", return_value=str(mock_binary)),
+        ):
+            result = get_binary_path()
+            assert result == mock_binary
 
     def test_get_binary_path_from_pyapp_env_var_nonexistent_path(self):
         """Test get_binary_path raises when PYAPP points to nonexistent file."""
         from sysupdate.selfupdate.binary import get_binary_path
 
         # PYAPP points to nonexistent file with valid name - should raise
-        with patch.dict(os.environ, {"PYAPP": "/nonexistent/sysupdate"}):
-            with pytest.raises(RuntimeError, match="does not exist"):
-                get_binary_path()
+        with (
+            patch.dict(os.environ, {"PYAPP": "/nonexistent/sysupdate"}),
+            pytest.raises(RuntimeError, match="does not exist"),
+        ):
+            get_binary_path()
 
     def test_get_binary_path_from_parent_process(self, tmp_path):
         """Test get_binary_path detects sysupdate from parent process."""
@@ -177,14 +184,16 @@ class TestBinaryPathDetection:
         mock_binary = tmp_path / "sysupdate"
         mock_binary.write_bytes(b"mock binary")
 
-        with patch("os.getppid", return_value=12345):
-            with patch.object(
+        with (
+            patch("os.getppid", return_value=12345),
+            patch.object(
                 Path,
                 "resolve",
                 return_value=mock_binary,
-            ):
-                result = get_binary_path()
-                assert result == mock_binary
+            ),
+        ):
+            result = get_binary_path()
+            assert result == mock_binary
 
     def test_get_binary_path_from_sys_executable(self, tmp_path):
         """Test get_binary_path falls back to sys.executable."""
@@ -193,11 +202,13 @@ class TestBinaryPathDetection:
         mock_binary = tmp_path / "sysupdate"
         mock_binary.write_bytes(b"mock binary")
 
-        with patch("os.getppid", return_value=1):
-            with patch.object(Path, "resolve", side_effect=OSError("No such file")):
-                with patch("sys.executable", str(mock_binary)):
-                    result = get_binary_path()
-                    assert result == mock_binary
+        with (
+            patch("os.getppid", return_value=1),
+            patch.object(Path, "resolve", side_effect=OSError("No such file")),
+            patch("sys.executable", str(mock_binary)),
+        ):
+            result = get_binary_path()
+            assert result == mock_binary
 
     def test_get_binary_path_from_which(self, tmp_path):
         """Test get_binary_path falls back to shutil.which."""
@@ -209,25 +220,29 @@ class TestBinaryPathDetection:
         mock_binary.chmod(0o755)
 
         # Mock all other detection methods to fail
-        with patch.dict(os.environ, {"PYAPP": ""}):
-            with patch("sysupdate.selfupdate.binary.os.getppid", return_value=1):
-                with patch("sys.executable", "/usr/bin/python3"):
-                    with patch("shutil.which", return_value=str(mock_binary)):
-                        result = get_binary_path()
-                        assert result == mock_binary
+        with (
+            patch.dict(os.environ, {"PYAPP": ""}),
+            patch("sysupdate.selfupdate.binary.os.getppid", return_value=1),
+            patch("sys.executable", "/usr/bin/python3"),
+            patch("shutil.which", return_value=str(mock_binary)),
+        ):
+            result = get_binary_path()
+            assert result == mock_binary
 
     def test_get_binary_path_raises_when_not_found(self):
         """Test get_binary_path raises RuntimeError when binary not found."""
         from sysupdate.selfupdate.binary import get_binary_path
 
-        with patch.dict(os.environ, {"PYAPP": ""}):
-            with patch("os.getppid", return_value=1):
-                with patch("pathlib.Path.resolve", side_effect=OSError("No such file")):
-                    with patch("sys.executable", "/usr/bin/python3"):
-                        with patch("shutil.which", return_value=None):
-                            with pytest.raises(RuntimeError) as exc_info:
-                                get_binary_path()
-                            assert "Could not locate sysupdate binary" in str(exc_info.value)
+        with (
+            patch.dict(os.environ, {"PYAPP": ""}),
+            patch("os.getppid", return_value=1),
+            patch("pathlib.Path.resolve", side_effect=OSError("No such file")),
+            patch("sys.executable", "/usr/bin/python3"),
+            patch("shutil.which", return_value=None),
+            pytest.raises(RuntimeError) as exc_info,
+        ):
+            get_binary_path()
+        assert "Could not locate sysupdate binary" in str(exc_info.value)
 
 
 class TestBinary:
@@ -322,7 +337,6 @@ class TestGitHubClient:
         assert len(release.assets) == 2
         assert release.prerelease is False
 
-
     async def test_github_client_context_manager(self):
         """Test GitHubClient works as async context manager."""
         async with GitHubClient(timeout=30.0) as client:
@@ -361,9 +375,7 @@ class TestGitHubClient:
         return mock_response
 
     @staticmethod
-    def _make_binary_response(
-        content: bytes, status: int = 200
-    ) -> AsyncMock:
+    def _make_binary_response(content: bytes, status: int = 200) -> AsyncMock:
         """Create a mock response that serves binary via content.iter_chunked()."""
         mock_response = AsyncMock()
         mock_response.status = status
@@ -377,7 +389,6 @@ class TestGitHubClient:
         mock_response.content = MagicMock()
         mock_response.content.iter_chunked = mock_iter_chunked
         return mock_response
-
 
     async def test_get_latest_release_success(self):
         """Test get_latest_release with successful response."""
@@ -418,7 +429,6 @@ class TestGitHubClient:
             assert len(release.assets) == 2
             assert release.assets[0].name == "sysupdate-linux-x86_64"
 
-
     async def test_get_latest_release_strips_v_prefix(self):
         """Test get_latest_release strips 'v' prefix from version."""
         mock_response_data = {
@@ -439,9 +449,9 @@ class TestGitHubClient:
             async with GitHubClient() as client:
                 release = await client.get_latest_release()
 
+            assert release is not None
             assert release.version == "3.0.0"
             assert release.tag_name == "v3.0.0"
-
 
     async def test_get_latest_release_not_found(self):
         """Test get_latest_release with 404 returns None."""
@@ -460,7 +470,6 @@ class TestGitHubClient:
                 release = await client.get_latest_release()
 
             assert release is None
-
 
     async def test_get_latest_release_network_error(self):
         """Test get_latest_release handles network errors."""
@@ -481,7 +490,6 @@ class TestGitHubClient:
 
             assert release is None
 
-
     async def test_get_latest_release_timeout(self):
         """Test get_latest_release handles timeout."""
         with patch("aiohttp.ClientSession") as mock_session_class:
@@ -489,14 +497,13 @@ class TestGitHubClient:
             mock_session_class.return_value = mock_session
 
             # Simulate timeout on all retry attempts
-            mock_session.get = AsyncMock(side_effect=asyncio.TimeoutError())
+            mock_session.get = AsyncMock(side_effect=TimeoutError())
             mock_session.close = AsyncMock()
 
             async with GitHubClient() as client:
                 release = await client.get_latest_release()
 
             assert release is None
-
 
     async def test_get_latest_release_requires_context_manager(self):
         """Test get_latest_release requires context manager."""
@@ -506,7 +513,6 @@ class TestGitHubClient:
             await client.get_latest_release()
 
         assert "must be used as async context manager" in str(exc_info.value)
-
 
     async def test_download_asset_success(self, tmp_path):
         """Test download_asset successful download."""
@@ -543,7 +549,6 @@ class TestGitHubClient:
             assert len(progress_calls) > 0
             assert progress_calls[-1][0] == 100.0
 
-
     async def test_download_asset_http_error(self, tmp_path):
         """Test download_asset handles HTTP errors."""
         dest_file = tmp_path / "binary"
@@ -569,7 +574,6 @@ class TestGitHubClient:
             assert success is False
             assert not dest_file.exists()
 
-
     async def test_download_asset_creates_parent_dir(self, tmp_path):
         """Test download_asset creates parent directories."""
         dest_file = tmp_path / "subdir" / "nested" / "binary"
@@ -594,7 +598,6 @@ class TestGitHubClient:
             assert dest_file.parent.exists()
             assert dest_file.exists()
 
-
     async def test_download_text_success(self):
         """Test download_text successful text retrieval."""
         expected_text = "This is text content"
@@ -611,7 +614,6 @@ class TestGitHubClient:
                 text = await client.download_text("https://example.com/text")
 
             assert text == expected_text
-
 
     async def test_download_text_http_error(self):
         """Test download_text raises on HTTP error."""
@@ -762,7 +764,6 @@ class TestSelfUpdaterE2E:
         mock_session.close = AsyncMock()
         return mock_session
 
-
     async def test_perform_update_full_flow_x86_64(self, tmp_path, mock_release):
         """Test complete update flow with mocked network on x86_64."""
         import hashlib
@@ -783,24 +784,33 @@ class TestSelfUpdaterE2E:
         sha256sums_content = f"{new_binary_hash}  sysupdate-linux-x86_64\n"
 
         # Patch get_binary_path to return our test binary
-        with patch("sysupdate.selfupdate.updater.get_binary_path", return_value=current_binary):
-            with patch("sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"):
-                with patch("aiohttp.ClientSession") as mock_session_class:
-                    mock_session = self._create_mock_session(sha256sums_content, new_binary_content)
-                    mock_session_class.return_value = mock_session
+        with (
+            patch(
+                "sysupdate.selfupdate.updater.get_binary_path",
+                return_value=current_binary,
+            ),
+            patch(
+                "sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"
+            ),
+            patch("aiohttp.ClientSession") as mock_session_class,
+        ):
+            mock_session = self._create_mock_session(
+                sha256sums_content, new_binary_content
+            )
+            mock_session_class.return_value = mock_session
 
-                    # Run the update
-                    updater = SelfUpdater()
-                    progress_messages = []
+            # Run the update
+            updater = SelfUpdater()
+            progress_messages = []
 
-                    def progress_callback(msg, pct):
-                        progress_messages.append((msg, pct))
+            def progress_callback(msg, pct):
+                progress_messages.append((msg, pct))
 
-                    result = await updater.perform_update(
-                        current_version="1.0.0",
-                        release=mock_release,
-                        progress_callback=progress_callback,
-                    )
+            result = await updater.perform_update(
+                current_version="1.0.0",
+                release=mock_release,
+                progress_callback=progress_callback,
+            )
 
         # Verify the update succeeded
         assert result.success, f"Update failed: {result.error_message}"
@@ -829,7 +839,6 @@ class TestSelfUpdaterE2E:
         assert len(progress_messages) > 0
         assert progress_messages[-1][1] == 100.0
 
-
     async def test_perform_update_cross_filesystem(self, tmp_path, mock_release):
         """Test update when temp directory is on different filesystem."""
         import hashlib
@@ -846,21 +855,29 @@ class TestSelfUpdaterE2E:
         new_binary_hash = hashlib.sha256(new_binary_content).hexdigest()
         sha256sums_content = f"{new_binary_hash}  sysupdate-linux-x86_64\n"
 
-        with patch("sysupdate.selfupdate.updater.get_binary_path", return_value=current_binary):
-            with patch("sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"):
-                with patch("aiohttp.ClientSession") as mock_session_class:
-                    mock_session = self._create_mock_session(sha256sums_content, new_binary_content)
-                    mock_session_class.return_value = mock_session
+        with (
+            patch(
+                "sysupdate.selfupdate.updater.get_binary_path",
+                return_value=current_binary,
+            ),
+            patch(
+                "sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"
+            ),
+            patch("aiohttp.ClientSession") as mock_session_class,
+        ):
+            mock_session = self._create_mock_session(
+                sha256sums_content, new_binary_content
+            )
+            mock_session_class.return_value = mock_session
 
-                    updater = SelfUpdater()
-                    result = await updater.perform_update(
-                        current_version="1.0.0",
-                        release=mock_release,
-                    )
+            updater = SelfUpdater()
+            result = await updater.perform_update(
+                current_version="1.0.0",
+                release=mock_release,
+            )
 
         assert result.success, f"Update failed: {result.error_message}"
         assert current_binary.read_bytes() == new_binary_content
-
 
     async def test_perform_update_checksum_mismatch_fails(self, tmp_path, mock_release):
         """Test that update fails when checksum doesn't match."""
@@ -876,17 +893,26 @@ class TestSelfUpdaterE2E:
         wrong_hash = "0" * 64
         sha256sums_content = f"{wrong_hash}  sysupdate-linux-x86_64\n"
 
-        with patch("sysupdate.selfupdate.updater.get_binary_path", return_value=current_binary):
-            with patch("sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"):
-                with patch("aiohttp.ClientSession") as mock_session_class:
-                    mock_session = self._create_mock_session(sha256sums_content, new_binary_content)
-                    mock_session_class.return_value = mock_session
+        with (
+            patch(
+                "sysupdate.selfupdate.updater.get_binary_path",
+                return_value=current_binary,
+            ),
+            patch(
+                "sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"
+            ),
+            patch("aiohttp.ClientSession") as mock_session_class,
+        ):
+            mock_session = self._create_mock_session(
+                sha256sums_content, new_binary_content
+            )
+            mock_session_class.return_value = mock_session
 
-                    updater = SelfUpdater()
-                    result = await updater.perform_update(
-                        current_version="1.0.0",
-                        release=mock_release,
-                    )
+            updater = SelfUpdater()
+            result = await updater.perform_update(
+                current_version="1.0.0",
+                release=mock_release,
+            )
 
         # Update should fail
         assert not result.success
@@ -894,7 +920,6 @@ class TestSelfUpdaterE2E:
 
         # Original binary should be unchanged
         assert current_binary.read_bytes() == original_content
-
 
     async def test_perform_update_binary_not_replaced_on_download_failure(
         self, tmp_path, mock_release
@@ -907,50 +932,56 @@ class TestSelfUpdaterE2E:
         current_binary.chmod(0o755)
         original_content = current_binary.read_bytes()
 
-        with patch("sysupdate.selfupdate.updater.get_binary_path", return_value=current_binary):
-            with patch("sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"):
-                with patch("aiohttp.ClientSession") as mock_session_class:
-                    mock_session = MagicMock()
-                    mock_session_class.return_value = mock_session
+        with (
+            patch(
+                "sysupdate.selfupdate.updater.get_binary_path",
+                return_value=current_binary,
+            ),
+            patch(
+                "sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"
+            ),
+            patch("aiohttp.ClientSession") as mock_session_class,
+        ):
+            mock_session = MagicMock()
+            mock_session_class.return_value = mock_session
 
-                    def create_mock_response(url):
-                        mock_resp = AsyncMock()
-                        mock_resp.release = AsyncMock()
-                        mock_resp.request_info = MagicMock()
+            def create_mock_response(url):
+                mock_resp = AsyncMock()
+                mock_resp.release = AsyncMock()
+                mock_resp.request_info = MagicMock()
 
-                        if "SHA256SUMS" in url:
-                            mock_resp.status = 200
-                            mock_resp.raise_for_status = MagicMock()
-                            checksum_text = "hash  sysupdate-linux-x86_64\n"
-                            raw_bytes = checksum_text.encode("utf-8")
-                            mock_resp.headers = {"content-length": str(len(raw_bytes))}
-                            mock_resp.content = MagicMock()
-                            mock_resp.content.read = AsyncMock(return_value=raw_bytes)
-                        else:
-                            # Binary download fails with 403 (non-retryable)
-                            mock_resp.status = 403
-                            mock_resp.headers = {}
+                if "SHA256SUMS" in url:
+                    mock_resp.status = 200
+                    mock_resp.raise_for_status = MagicMock()
+                    checksum_text = "hash  sysupdate-linux-x86_64\n"
+                    raw_bytes = checksum_text.encode("utf-8")
+                    mock_resp.headers = {"content-length": str(len(raw_bytes))}
+                    mock_resp.content = MagicMock()
+                    mock_resp.content.read = AsyncMock(return_value=raw_bytes)
+                else:
+                    # Binary download fails with 403 (non-retryable)
+                    mock_resp.status = 403
+                    mock_resp.headers = {}
 
-                        return mock_resp
+                return mock_resp
 
-                    async def mock_get(url):
-                        return create_mock_response(url)
+            async def mock_get(url):
+                return create_mock_response(url)
 
-                    mock_session.get = mock_get
-                    mock_session.close = AsyncMock()
+            mock_session.get = mock_get
+            mock_session.close = AsyncMock()
 
-                    updater = SelfUpdater()
-                    result = await updater.perform_update(
-                        current_version="1.0.0",
-                        release=mock_release,
-                    )
+            updater = SelfUpdater()
+            result = await updater.perform_update(
+                current_version="1.0.0",
+                release=mock_release,
+            )
 
         assert not result.success
         assert "Failed to download" in result.error_message
 
         # Original should be unchanged
         assert current_binary.read_bytes() == original_content
-
 
     async def test_perform_update_tempdir_cleanup_doesnt_affect_result(
         self, tmp_path, mock_release
@@ -970,29 +1001,39 @@ class TestSelfUpdaterE2E:
         new_binary_hash = hashlib.sha256(new_binary_content).hexdigest()
         sha256sums_content = f"{new_binary_hash}  sysupdate-linux-x86_64\n"
 
-        with patch("sysupdate.selfupdate.updater.get_binary_path", return_value=current_binary):
-            with patch("sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"):
-                with patch("aiohttp.ClientSession") as mock_session_class:
-                    mock_session = self._create_mock_session(sha256sums_content, new_binary_content)
-                    mock_session_class.return_value = mock_session
+        with (
+            patch(
+                "sysupdate.selfupdate.updater.get_binary_path",
+                return_value=current_binary,
+            ),
+            patch(
+                "sysupdate.selfupdate.updater.get_architecture", return_value="x86_64"
+            ),
+            patch("aiohttp.ClientSession") as mock_session_class,
+        ):
+            mock_session = self._create_mock_session(
+                sha256sums_content, new_binary_content
+            )
+            mock_session_class.return_value = mock_session
 
-                    updater = SelfUpdater()
-                    result = await updater.perform_update(
-                        current_version="1.0.0",
-                        release=mock_release,
-                    )
+            updater = SelfUpdater()
+            result = await updater.perform_update(
+                current_version="1.0.0",
+                release=mock_release,
+            )
 
         # At this point, the TemporaryDirectory has been cleaned up
         # but our binary should still have the new content
         assert result.success, f"Update failed: {result.error_message}"
         final_content = current_binary.read_bytes()
-        assert marker in final_content, "Marker not found in final binary - content was lost!"
+        assert marker in final_content, (
+            "Marker not found in final binary - content was lost!"
+        )
         assert final_content == new_binary_content
 
 
 class TestBinaryReplacement:
     """E2E tests for binary replacement functionality."""
-
 
     async def test_replace_binary_same_filesystem(self, tmp_path):
         """Test replacing binary when both files are on same filesystem."""
@@ -1017,9 +1058,8 @@ class TestBinaryReplacement:
         # Backup should be cleaned up
         assert not current_binary.with_suffix(".bak").exists()
 
-
     async def test_replace_binary_cross_filesystem(self, tmp_path):
-        """Test replacing binary when new binary is in /tmp (potentially different fs)."""
+        """Test replacing binary when the new binary is in /tmp (maybe another fs)."""
         import tempfile
 
         # Create "current" binary in tmp_path
@@ -1041,7 +1081,6 @@ class TestBinaryReplacement:
             assert current_binary.exists()
             assert current_binary.read_bytes() == new_content
 
-
     async def test_replace_binary_preserves_executable(self, tmp_path):
         """Test that replaced binary remains executable."""
         current_binary = tmp_path / "sysupdate"
@@ -1057,7 +1096,6 @@ class TestBinaryReplacement:
         # Check executable bit is set
         mode = current_binary.stat().st_mode
         assert mode & 0o111, "Binary should be executable"
-
 
     async def test_replace_binary_restores_on_failure(self, tmp_path):
         """Test that original binary is restored if new binary doesn't exist."""
@@ -1077,7 +1115,6 @@ class TestBinaryReplacement:
         assert current_binary.exists()
         assert current_binary.read_bytes() == original_content
 
-
     async def test_replace_binary_with_different_sizes(self, tmp_path):
         """Test replacement works correctly with different file sizes."""
         current_binary = tmp_path / "sysupdate"
@@ -1095,7 +1132,6 @@ class TestBinaryReplacement:
         assert success, f"Replacement failed: {error}"
         assert current_binary.read_bytes() == new_content
         assert current_binary.stat().st_size == 10000
-
 
     async def test_replace_binary_backup_cleanup(self, tmp_path):
         """Test that backup file is properly cleaned up after successful replacement."""
