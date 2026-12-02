@@ -51,7 +51,11 @@ Python modules use snake_case names. Test modules are named test_ followed by th
 - Dataclasses for structured data (`@dataclass`)
 - Enums for state/phase tracking
 - Protocol for interface definitions (structural typing)
-- Docstrings on public functions and classes
+- Google-style docstrings on public functions and classes, with `Args:`, `Returns:`, `Raises:`, `Yields:` sections where they apply (ruff D + preview DOC rules)
+- Lint gate: `ruff check .` with `select = ["ALL"]` in `pyproject.toml`; every ignore there and every `# noqa: <CODE>` carries its reason. Tests relax S101, ANN, D, DOC, SLF001, PLR2004, ARG, FBT, S108, PLC0415
+- Type gate: `bunx pyright` (`pyrightconfig.json`, basic mode) at 0 errors
+- Boolean parameters are keyword-only (FBT); nested `with` blocks are merged into one parenthesized `with`
+- `except Exception` only at true boundaries (`BaseUpdater.run_update`, the APT sequential/parallel boundaries), always with `logger.exception`; everywhere else catch the specific classes the body raises
 
 ## Testing
 
@@ -154,12 +158,14 @@ Fixture Outputs:
 
 Error Handling Patterns:
 
-- check_available exception handling: Catches Exception, returns False
+- check_available: `BaseUpdater.check_available` does not catch exceptions; updaters catch only the specific classes their probe raises
+- Self-update catches `UPDATE_ERRORS` (`sysupdate/selfupdate/updater.py`: aiohttp.ClientError, OSError, RuntimeError, ValueError); tests inject those, never a bare `Exception`
 - Network errors: Test with aiohttp.ClientError mocking
-- Timeout handling: asyncio.TimeoutError testing
+- Timeout handling: TimeoutError testing
 - HTTP errors: Mock response.status codes (404, 500)
 - File not found: pytest.raises(FileNotFoundError) pattern
 - RuntimeError for unsupported architecture: Verify exception message content
+- Patching an async function whose caller's `asyncio.run` is also mocked: use `new_callable=MagicMock`, or the un-awaited AsyncMock coroutine raises a RuntimeWarning
 
 ## Hardcoded Constants in app.py
 

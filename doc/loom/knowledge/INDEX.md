@@ -11,7 +11,7 @@
 | [architecture.md](architecture.md) | High-level component relationships, data flow, module dependencies | 175 |
 | [entry-points.md](entry-points.md) | Key files agents should read first | 82 |
 | [patterns.md](patterns.md) | Architectural patterns discovered in the codebase | 220 |
-| [conventions.md](conventions.md) | Coding conventions discovered in the codebase | 188 |
+| [conventions.md](conventions.md) | Coding conventions discovered in the codebase | 194 |
 | [mistakes.md](mistakes.md) | Mistakes made and lessons learned - what to avoid | 39 |
 | [stack.md](stack.md) | Dependencies, frameworks, and tooling used in the project | 10 |
 | [concerns.md](concerns.md) | Technical debt, warnings, and issues to address | 58 |
