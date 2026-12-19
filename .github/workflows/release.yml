@@ -88,7 +88,9 @@ jobs:
 
   build-linux-x86_64:
     name: Build Linux x86_64 Binary
-    runs-on: ubuntu-latest
+    # QEMU user mode loads the runner's shared libraries. Keep them compatible
+    # with Westmere too, avoiding Ubuntu 26.04's amd64v3 package selection.
+    runs-on: ubuntu-24.04
     needs: build-wheel
     steps:
       - name: Download wheel artifact
@@ -131,7 +133,8 @@ jobs:
           export XDG_CACHE_HOME="$test_root/cache"
           export XDG_DATA_HOME="$test_root/data"
           timeout 180 qemu-x86_64 -cpu Westmere ./sysupdate-linux-x86_64 --version |
-            grep -E '^sysupdate [0-9]'
+            tee "$test_root/version"
+          grep -E '^sysupdate [0-9]' "$test_root/version"
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v6

@@ -55,7 +55,7 @@ run_update scaffolding, buffer reading, version fetching.
 
 ## PyApp binary CPU level
 
-The x86_64 build targets baseline x86-64 for Rust, native C dependencies and Python. The release workflow checks a cold launch under QEMU without AVX. See [concerns/pyapp-cpu-variant](concerns/pyapp-cpu-variant.md).
+The x86_64 build targets baseline x86-64 for Rust, native C dependencies and Python. Its release job uses Ubuntu 24.04 so QEMU can run a cold start without AVX using the runner’s shared libraries. See [concerns/pyapp-cpu-variant](concerns/pyapp-cpu-variant.md).
 
 ## Host- and sandbox-sensitive tests
 

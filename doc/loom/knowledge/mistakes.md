@@ -79,3 +79,10 @@
 **Why:** PYAPP_DISTRIBUTION_VARIANT=v1 selects the Python runtime only. The native launcher used AVX in its TLS CPU detection before it could download Python. A cached runtime bypassed that path.
 **Prevention:** Exercise the final launcher with empty XDG cache and data directories under a non-AVX CPU model before publishing it.
 **Fix:** Compile the x86_64 launcher and its C dependencies for baseline x86-64, keeping the v1 Python selection.
+
+## Non-AVX release check on an amd64v3 runner
+
+**What happened:** The first v2.5.4 build failed the Westmere startup test with SIGILL on ubuntu-latest (Ubuntu 26.04), despite passing locally.
+**Why:** The runner selected amd64v3 packages. User-mode QEMU also loads the host dynamic linker and shared libraries, which the launcher compiler flags do not control. The log does not identify the faulting library.
+**Prevention:** Use a baseline runner for the x86-64 build and cold-start check. Keep the emulator check in place.
+**Fix:** Pin that job to Ubuntu 24.04 and verify the resulting release artifact with an empty cache on a non-AVX CPU model.
