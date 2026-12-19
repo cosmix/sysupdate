@@ -37,21 +37,14 @@ class TestDnfUpdater:
 
     async def test_check_available_none(self, updater):
         """Test returns False when neither dnf5 nor dnf exists."""
-        with patch("asyncio.create_subprocess_exec") as mock_exec:
-            mock_proc = AsyncMock()
-            mock_proc.returncode = 1
-            mock_proc.wait = AsyncMock()
-            mock_exec.return_value = mock_proc
-
+        with patch("sysupdate.updaters.dnf.command_on_path", return_value=False):
             result = await updater.check_available()
 
             assert result is False
 
     async def test_check_available_exception(self, updater):
-        """Test check_available handles exceptions gracefully."""
-        with patch("asyncio.create_subprocess_exec") as mock_exec:
-            mock_exec.side_effect = Exception("Command not found")
-
+        """Test check_available returns False when commands are unavailable."""
+        with patch("sysupdate.updaters.dnf.command_on_path", return_value=False):
             result = await updater.check_available()
 
             assert result is False

@@ -1,5 +1,7 @@
 """Pytest configuration and fixtures."""
 
+from pathlib import Path
+
 import pytest
 
 
@@ -11,6 +13,12 @@ def clear_availability_cache():
     _availability_cache.clear()
     yield
     _availability_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def isolated_state_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep updater logs out of the real home directory."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
 
 
 @pytest.fixture

@@ -87,12 +87,7 @@ class TestAptUpdater:
 
     async def test_check_available_true(self, updater):
         """Test check_available when apt exists."""
-        with patch("asyncio.create_subprocess_exec") as mock_exec:
-            mock_proc = AsyncMock()
-            mock_proc.returncode = 0
-            mock_proc.wait = AsyncMock()
-            mock_exec.return_value = mock_proc
-
+        with patch("sysupdate.updaters.apt.command_on_path", return_value=True):
             result = await updater.check_available()
             assert result is True
 
@@ -180,12 +175,7 @@ class TestFlatpakUpdater:
 
     async def test_check_available_true(self, updater):
         """Test check_available when flatpak exists."""
-        with patch("asyncio.create_subprocess_exec") as mock_exec:
-            mock_proc = AsyncMock()
-            mock_proc.returncode = 0
-            mock_proc.wait = AsyncMock()
-            mock_exec.return_value = mock_proc
-
+        with patch("sysupdate.updaters.flatpak.command_on_path", return_value=True):
             result = await updater.check_available()
             assert result is True
 
@@ -267,12 +257,7 @@ class TestSnapUpdater:
 
     async def test_check_available_false(self, updater):
         """Test check_available when snap doesn't exist."""
-        with patch("asyncio.create_subprocess_exec") as mock_exec:
-            mock_proc = AsyncMock()
-            mock_proc.returncode = 1
-            mock_proc.wait = AsyncMock()
-            mock_exec.return_value = mock_proc
-
+        with patch("sysupdate.updaters.snap.command_on_path", return_value=False):
             result = await updater.check_available()
             assert result is False
 
@@ -370,12 +355,7 @@ class TestPacmanUpdater:
 
     async def test_check_available_false(self, updater):
         """Test check_available when pacman doesn't exist."""
-        with patch("asyncio.create_subprocess_exec") as mock_exec:
-            mock_proc = AsyncMock()
-            mock_proc.returncode = 1
-            mock_proc.wait = AsyncMock()
-            mock_exec.return_value = mock_proc
-
+        with patch("sysupdate.updaters.pacman.command_on_path", return_value=False):
             result = await updater.check_available()
             assert result is False
 
