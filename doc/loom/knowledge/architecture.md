@@ -149,19 +149,16 @@ app.py orchestrates updaters via asyncio.gather():
 
 ## Gradient UI Identity (added 2026-07-17)
 
-- The banner's "nebula" gradient + sheen motif runs through the whole UI: `ui.GradientBarColumn` (bar reveals the gradient as it fills; indeterminate = sheen pulse), `ui.MANAGER_ACCENTS` (per-manager colors sampled from the gradient stops), summary rules via `banner.gradient_rule`, aria2 prompt, sudo prompt in `__main__.py`
-- `banner.blend_rgb` / `banner.scale_rgb` / `banner.gradient_rgb` are the shared color primitives — reuse them, do not duplicate color math
-- `ui._MARKUP_PATTERN` is now a generic `\[[^\]]*\]` stripper because descriptions carry `[bold]`/`[dim]`/hex markup; `app._format_desc` relies on it for fixed-width alignment
-- ASCII fallbacks everywhere: `·`→`|`, `▪`→`*`, `—`→`--`, `⚡`→`!`, spinner `dots`→`line`, bar `━`→`=`/`-`
+- The nebula gradient colors progress bars in `ui.GradientBarColumn`, section rules in `banner.gradient_rule`, and the aria2 and sudo prompts. Manager accents belong to `summary.MANAGER_ACCENTS`. The summary count and indeterminate progress bars use a sheen.
+- Reuse the shared color primitives `banner.blend_rgb`, `banner.scale_rgb` and `banner.gradient_rgb`.
+- `app.SysUpdateCLI._format_desc` uses `ui.MARKUP_PATTERN` to discount Rich markup when measuring descriptions.
+- ASCII fallbacks include the line spinner, = and - bars, and -- in place of the long dash.
 
 ## Animated Startup Banner (added 2026-07-17)
 
-- `sysupdate/banner.py` — animated banner with diagonal truecolor gradient + sheen reveal
-- `show_banner(console, version, dry_run, use_ascii)` is the public entry, called from `app.SysUpdateCLI._print_header()`
-- Animates via `rich.live.Live` only when `console.is_terminal`; static print otherwise (keeps tests that mock `console.print` working)
-- Adaptive art: `BLOCK_LOGO` (ANSI Shadow, 75 cols) when width allows, `FIGLET_LOGO` (pure ASCII, 47 cols) for narrow/non-Unicode terminals
-- `gradient_rule()` reused by `ui.print_summary` for section rules
-- `ui.print_header` was removed; header logic now lives entirely in banner.py
+- `app.SysUpdateCLI._print_header()` passes the version, dry-run, ASCII and animation settings to `banner.show_banner()`. The Orbit geometry in `sysupdate/_orbit.py` projects a trefoil and rasterizes letter strokes into Braille cells. The wordmark and mesh are cached.
+- `banner._layout()` selects the largest layout that fits the terminal and version. `banner._frame()` holds the frame height constant so Rich Live erases vacated rows. Animation lasts 0.8 seconds and settles on the same frame as `--no-animation`.
+- Pipes and other non-interactive consoles print a single plain version header. Dry runs retain their warning. `summary.print_summary()` uses `banner.gradient_rule()` for section rules.
 
 ## Self-Update Security Hardening (added by security-utils-config)
 
@@ -177,3 +174,7 @@ Pacman -> Omarchy migrations -> AUR run in sequence; everything else is concurre
 ## Distro detection
 
 sysupdate never reads /etc/os-release: each updater's check_available() looks for its own binary (pacman/checkupdates, apt, dnf, yay/paru, omarchy-migrate, ...). Arch derivatives such as CachyOS, Manjaro and EndeavourOS need no distro-specific code. CachyOS's patched pacman, its cachyos-* repos (v3/v4/znver4), rebuilt pkgrels (e.g. 1:25.0.1-1.1) and paru (its default AUR helper) go through PacmanUpdater and AurUpdater unchanged (tests/test_pacman_cachyos.py). Only Omarchy gets special handling (sysupdate/utils/omarchy.py). Add distro detection only when a distro needs different commands, as Omarchy does. Verified end to end on 2026-12-19 across four Docker containers (with --cap-add SYS_ADMIN): stale CachyOS 2026-10-04 fully upgraded (74 packages including openssl 3→4, CachyOS hooks ran), current CachyOS baseline and cachyos-v3 (pacman + paru AUR upgrade), and archlinux:latest.
+
+## Orbit banner selection
+
+Orbit uses the full knot and wordmark from 80 columns, narrower lettering from 60, and a compact knot with plain lettering from 32. The resting knot faces forward. Preserve the two-dot strokes and per-pair spacing, especially the closing t and e. Smaller or non-Unicode terminals and redirected output use a plain version header. The README demo uses Commit Mono Cosmix for terminal text and shows just the output without window decorations.

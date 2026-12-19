@@ -1,23 +1,18 @@
-"""Animated startup banner with a diagonal sheen reveal.
-
-The wordmark is painted with a smooth truecolor gradient that runs
-diagonally across the letterforms. On interactive terminals a bright
-"sheen" band sweeps over the art at a visual 45 degrees, revealing the
-glyphs as it passes; non-interactive consoles get the final frame
-printed statically. Rich downgrades the truecolor styles automatically
-on terminals with smaller palettes.
-"""
+"""Orbit startup banner and shared Rich color and summary helpers."""
 
 import math
 import time
 
+from rich.cells import cell_len
 from rich.console import Console
 from rich.live import Live
 from rich.text import Text
 
+from . import _orbit
+
 RGB = tuple[int, int, int]
 
-# Gradient stops applied along the diagonal (top-left -> bottom-right)
+# Gradient stops shared by progress bars and summary rules
 GRADIENT_STOPS: tuple[RGB, ...] = (
     (34, 211, 238),  # electric cyan
     (59, 130, 246),  # azure
@@ -26,9 +21,8 @@ GRADIENT_STOPS: tuple[RGB, ...] = (
     (244, 114, 182),  # hot pink
 )
 
-# Sheen highlight (icy white) and footer text tint (pale slate)
+# Sheen highlight (icy white)
 SHEEN_RGB: RGB = (240, 251, 255)
-TEXT_RGB: RGB = (226, 232, 240)
 
 # Shared identity colors used across the UI
 DEFAULT_ACCENT = "#8b5cf6"
@@ -37,50 +31,10 @@ SUCCESS_STYLE = "#4ade80"
 WARNING_STYLE = "#fbbf24"
 ERROR_STYLE = "#f87171"
 
-# Terminal cells are roughly twice as tall as wide, so a slope of two
-# columns per row reads as a 45-degree diagonal on screen.
-ROW_SLANT = 2.0
-
-# Sheen band width (gaussian sigma) and reveal ramp, in diagonal units
-SHEEN_SIGMA = 5.0
-REVEAL_SPAN = 7.0
-
-# Luminance of unrevealed glyphs and of the shadow strokes
-UNREVEALED_LUMA = 0.22
-SHADOW_LUMA = 0.45
-
-# How strongly the sheen whitens each character class
-SHEEN_SOLID = 0.95
-SHEEN_SHADOW = 0.55
-
-# How far footer text is blended toward TEXT_RGB
-TEXT_TINT = 0.7
-
-ANIMATION_SECONDS = 1.15
 FPS = 30
-MARGIN = 2
-
-# Shade and box-drawing strokes that form the block logo's dimmed 3D shadow
-SHADOW_CHARS = frozenset("╔╗╚╝║═▓▒░")
-
-# "SYSUPDATE" in upright rounded blocks with 3-tone shade shadow
-BLOCK_LOGO = [
-    "▄████▄  ██  ██  ▄████▄  ██  ██  █████▄  █████▄   ▄██▄   ██████  ██████ ",
-    "██▓▓▓▓▒ ▀█▄▄█▀▓ ██▓▓▓▓▒ ██▓ ██▓ ██▓▓██▒ ██▓▓██▒ ██▒▓██   ▓██▓▓▒ ██▓▓▓▓▒",
-    " ▀███▄   ░██▒▓░  ▀███▄  ██▓ ██▓ █████▀▓ ██▓ ██▓ ██████▓   ██▓   █████  ",
-    "  ░▓██▒   ██▓     ░▓██▒ ██▓ ██▓ ██▓▓▓▓░ ██▓ ██▓ ██▓▓██▓   ██▓   ██▓▓▓▒ ",
-    "▀████▀▓   ██▓   ▀████▀▓ ▀████▀▓ ██▓     █████▀▓ ██▓ ██▓   ██▓   ██████ ",
-    " ░▓▓▓▓░    ▓▒    ░▓▓▓▓░  ░▓▓▓▓░  ▓▒      ▓▓▓▓▓░  ▓▒  ▓▒    ▓▒    ▓▓▓▓▓▒",
-]
-
-# Compact upright pure-ASCII fallback for narrow or non-Unicode terminals
-FIGLET_LOGO = [
-    r" ____  __   __ ____  _   _ ____  ____     _    _____ _____ ",
-    r"/ ___| \ \ / // ___|| | | |  _ \|  _ \   / \  |_   _| ____|",
-    r"\___ \  \ V / \___ \| | | | |_) | | | | / _ \   | | |  _|  ",
-    r" ___) |  | |   ___) | |_| |  __/| |_| |/ ___ \  | | | |___ ",
-    r"|____/   |_|  |____/ \___/|_|   |____//_/   \_\ |_| |_____|",
-]
+ANIMATION_SECONDS = 0.8
+_ORBIT_FRAMES = 20
+_COMPACT_TEXT_COL = 15
 
 
 def hex_to_rgb(value: str) -> RGB:
@@ -120,7 +74,7 @@ def scale_rgb(color: RGB, luma: float) -> RGB:
 
 
 def gradient_rgb(t: float) -> RGB:
-    """Sample the banner gradient at position t in [0, 1].
+    """Sample the shared gradient at position t in [0, 1].
 
     Returns:
         RGB color interpolated from the gradient stops at position t.
@@ -131,128 +85,6 @@ def gradient_rgb(t: float) -> RGB:
     x = t * segments
     i = min(int(x), segments - 1)
     return blend_rgb(GRADIENT_STOPS[i], GRADIENT_STOPS[i + 1], x - i)
-
-
-def _smoothstep(t: float) -> float:
-    """Hermite ease between 0 and 1 (t clamped to [0, 1]).
-
-    Returns:
-        Eased value in [0, 1].
-
-    """
-    t = min(max(t, 0.0), 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
-def sheen_intensity(delta: float) -> float:
-    """Gaussian falloff of the sheen band at signed distance delta.
-
-    Returns:
-        Sheen strength in (0, 1], equal to 1 at the band center.
-
-    """
-    x = delta / SHEEN_SIGMA
-    return math.exp(-x * x)
-
-
-def _char_class(char: str, kind: str) -> str | None:
-    """Classify a banner character: solid glyph, shadow stroke, or text.
-
-    Returns:
-        "solid", "shadow" or "text" for the character, None for a space.
-
-    """
-    if char == " ":
-        return None
-    if kind == "footer":
-        return "shadow" if char in "─-" else "text"
-    return "shadow" if char in SHADOW_CHARS else "solid"
-
-
-def _cell_rgb(cls: str, diag: float, max_diag: float, sweep: float | None) -> RGB:
-    """Color for one character cell at diagonal position diag.
-
-    With sweep=None the cell shows its final gradient color; otherwise
-    the color depends on where the sheen band (at diagonal position
-    sweep) is relative to the cell: dark before it arrives, white-hot
-    at the band, full gradient after it has passed.
-
-    Returns:
-        RGB color for the cell.
-
-    """
-    base = gradient_rgb(diag / max_diag if max_diag else 0.0)
-    if cls == "shadow":
-        base = scale_rgb(base, SHADOW_LUMA)
-    elif cls == "text":
-        base = blend_rgb(base, TEXT_RGB, TEXT_TINT)
-    if sweep is None:
-        return base
-    delta = sweep - diag
-    revealed = blend_rgb(
-        scale_rgb(base, UNREVEALED_LUMA), base, _smoothstep(delta / REVEAL_SPAN)
-    )
-    strength = SHEEN_SOLID if cls == "solid" else SHEEN_SHADOW
-    return blend_rgb(revealed, SHEEN_RGB, sheen_intensity(delta) * strength)
-
-
-def _footer_text(version: str, width: int, *, use_ascii: bool) -> str:
-    """Build the hairline rule with the version centered inside it.
-
-    Returns:
-        Rule of the given width around the version label, or the bare label
-        when the width is too small to hold it.
-
-    """
-    rule = "-" if use_ascii else "─"
-    label = f" v{version} "
-    if len(label) >= width:
-        return label.strip()
-    side = (width - len(label)) // 2
-    return rule * side + label + rule * (width - side - len(label))
-
-
-def banner_rows(
-    logo: list[str], version: str, *, use_ascii: bool
-) -> list[tuple[str, str]]:
-    """Assemble (text, kind) rows: logo art, a gap, then the footer rule.
-
-    Returns:
-        List of (text, kind) tuples, one per banner row.
-
-    """
-    width = max(len(line) for line in logo)
-    rows: list[tuple[str, str]] = [(line, "logo") for line in logo]
-    rows.append(("", "logo"))
-    rows.append((_footer_text(version, width, use_ascii=use_ascii), "footer"))
-    return rows
-
-
-def build_frame(rows: list[tuple[str, str]], sweep: float | None = None) -> Text:
-    """Render one frame of the banner as styled Rich Text.
-
-    Returns:
-        Styled Rich Text for the frame.
-
-    """
-    width = max(len(text) for text, _ in rows)
-    max_diag = (width - 1) + (len(rows) - 1) * ROW_SLANT
-    frame = Text(no_wrap=True)
-    for row, (line, kind) in enumerate(rows):
-        if row:
-            frame.append("\n")
-        if not line:
-            continue
-        frame.append(" " * MARGIN)
-        for col, char in enumerate(line):
-            cls = _char_class(char, kind)
-            if cls is None:
-                frame.append(char)
-                continue
-            r, g, b = _cell_rgb(cls, col + row * ROW_SLANT, max_diag, sweep)
-            bold = "bold " if cls == "solid" else ""
-            frame.append(char, style=f"{bold}#{r:02x}{g:02x}{b:02x}")
-    return frame
 
 
 def gradient_rule(width: int, *, use_ascii: bool, indent: int = 3) -> Text:
@@ -269,34 +101,6 @@ def gradient_rule(width: int, *, use_ascii: bool, indent: int = 3) -> Text:
         r, g, b = scale_rgb(gradient_rgb(i / span), 0.55)
         rule.append(char, style=f"#{r:02x}{g:02x}{b:02x}")
     return rule
-
-
-def _select_logo(console_width: int, *, use_ascii: bool) -> list[str]:
-    """Pick the block wordmark when it fits, the ASCII figlet otherwise.
-
-    Returns:
-        BLOCK_LOGO when it fits the console and Unicode is allowed, otherwise
-        FIGLET_LOGO.
-
-    """
-    if use_ascii or console_width < len(BLOCK_LOGO[0]) + MARGIN + 1:
-        return FIGLET_LOGO
-    return BLOCK_LOGO
-
-
-def _animate(console: Console, rows: list[tuple[str, str]]) -> None:
-    """Sweep the sheen band across the banner, then hold the final frame."""
-    width = max(len(text) for text, _ in rows)
-    max_diag = (width - 1) + (len(rows) - 1) * ROW_SLANT
-    start = -3.0 * SHEEN_SIGMA
-    end = max_diag + 3.0 * SHEEN_SIGMA + REVEAL_SPAN
-    with Live(console=console, refresh_per_second=FPS, transient=False) as live:
-        t0 = time.monotonic()
-        while (elapsed := time.monotonic() - t0) < ANIMATION_SECONDS:
-            frac = 1.0 - (1.0 - elapsed / ANIMATION_SECONDS) ** 3
-            live.update(build_frame(rows, sweep=start + frac * (end - start)))
-            time.sleep(1.0 / FPS)
-        live.update(build_frame(rows))
 
 
 # Segment of a sweepable line: (text, base color, extra style like "bold")
@@ -329,6 +133,23 @@ def _sweep_line_frame(
     return line
 
 
+def _interactive(console: Console) -> bool:
+    """Distinguish a real terminal from a pipe with FORCE_COLOR enabled.
+
+    Returns:
+        Whether it is safe to redraw terminal lines.
+
+    """
+    isatty = getattr(console.file, "isatty", None)
+    return (
+        console.is_terminal
+        and not console.is_dumb_terminal
+        and getattr(console, "is_interactive", True)
+        and isatty is not None
+        and isatty()
+    )
+
+
 def sheen_sweep_line(
     console: Console,
     segments: list[Segment],
@@ -338,7 +159,7 @@ def sheen_sweep_line(
     duration: float = 0.55,
 ) -> None:
     """Print a styled line, sweeping a sheen across it on live terminals."""
-    if not (animate and console.is_terminal):
+    if not (animate and _interactive(console)):
         console.print(_sweep_line_frame(segments, indent, None))
         return
     total = sum(len(text) for text, _, _ in segments)
@@ -355,6 +176,88 @@ def sheen_sweep_line(
         live.update(_sweep_line_frame(segments, indent, None))
 
 
+def _layout(console: Console, label: str) -> _orbit.Layout | None:
+    """Allow space for a newline and the full version.
+
+    Returns:
+        The largest layout that fits, or None for a plain header.
+
+    """
+    length = cell_len(label)
+    for size in (_orbit.FULL, _orbit.NARROW, _orbit.COMPACT):
+        if console.width < size.width or console.height <= size.height:
+            continue
+        if size == _orbit.COMPACT:
+            # A development version can take a separate row below the knot.
+            beside = length + _COMPACT_TEXT_COL < console.width
+            below = length < console.width and console.height > size.height + 1
+            if beside or below:
+                return size
+        elif length <= round(75 * size.scale) - round(25 * size.scale):
+            return size
+    return None
+
+
+def _art(
+    size: _orbit.Layout, progress: float
+) -> dict[_orbit.Position, tuple[int, RGB]]:
+    """Shade the projected knot and reveal the lettering from left to right.
+
+    Returns:
+        Occupied terminal cells with their Braille masks and RGB colors.
+
+    """
+    cells = {}
+    for pos, (mask, tint, brightness) in _orbit.knot(size, progress).items():
+        base = blend_rgb((255, 86, 184), (54, 246, 255), tint)
+        shaded = blend_rgb((51, 25, 96), base, brightness)
+        cells[pos] = mask, blend_rgb(shaded, (255, 255, 255), (brightness - 1) * 1.6)
+    if size != _orbit.COMPACT:
+        for pos, (mask, tint, sweep) in _orbit.wordmark(size).items():
+            base = blend_rgb((186, 188, 255), (233, 255, 255), tint)
+            glow = (progress * 1.6 - sweep) * 3 + 0.4
+            cells[pos] = mask, blend_rgb((64, 52, 97), base, glow)
+    return cells
+
+
+def _frame(size: _orbit.Layout, label: str, progress: float) -> Text:
+    """Keep the frame height fixed so Live erases vacated rows.
+
+    Returns:
+        A Rich text frame with the version in its own style.
+
+    """
+    cells = _art(size, progress)
+    rows = [Text(no_wrap=True) for _ in range(size.height)]
+    for (x, y), (mask, (r, g, b)) in sorted(cells.items()):
+        row = rows[y]
+        row.append(" " * (x - len(row)))
+        row.append(chr(0x2800 + mask), style=f"#{r:02x}{g:02x}{b:02x}")
+    if size == _orbit.COMPACT:
+        rows[2].pad_right(_COMPACT_TEXT_COL - len(rows[2]))
+        rows[2].append("sysupdate", style="#e9ffff")
+        version_row, col = rows[3], _COMPACT_TEXT_COL
+    else:
+        version_row = rows[-2]
+        col = round(75 * size.scale) - cell_len(label)
+    version_row.pad_right(col - len(version_row))
+    version_row.append(label, style="#a497d9")
+    return Text("\n", no_wrap=True).join(rows)
+
+
+def _animate(console: Console, size: _orbit.Layout, label: str) -> None:
+    """Display a single turn, leaving Live to paint the final frame on exit."""
+    with Live(console=console, auto_refresh=False) as live:
+        start = time.monotonic()
+        for index in range(_ORBIT_FRAMES):
+            deadline = start + ANIMATION_SECONDS * (index + 1) / _ORBIT_FRAMES
+            if time.monotonic() >= deadline:
+                continue
+            live.update(_frame(size, label, index / _ORBIT_FRAMES), refresh=True)
+            time.sleep(max(0.0, deadline - time.monotonic()))
+        live.update(_frame(size, label, 1.0))
+
+
 def show_banner(
     console: Console,
     version: str,
@@ -363,28 +266,28 @@ def show_banner(
     use_ascii: bool,
     animate: bool = True,
 ) -> None:
-    """Print the startup banner, animating the sheen on live terminals.
-
-    Args:
-        console: Rich Console instance for output.
-        version: Application version string.
-        dry_run: Whether dry-run mode is active.
-        use_ascii: Whether to use ASCII fallback characters.
-        animate: Whether animation is allowed (still requires a terminal).
-
-    """
-    logo = _select_logo(console.width, use_ascii=use_ascii)
-    rows = banner_rows(logo, version, use_ascii=use_ascii)
-    console.print()
-    if animate and console.is_terminal:
-        _animate(console, rows)
+    """Show Orbit on capable terminals or a single plain version line."""
+    label = f"v{version}"
+    interactive = _interactive(console)
+    size = _layout(console, label) if interactive and not use_ascii else None
+    if size is None:
+        console.print(Text(f"sysupdate {label}"), soft_wrap=True)
     else:
-        console.print(build_frame(rows))
+        below = (
+            size == _orbit.COMPACT
+            and cell_len(label) + _COMPACT_TEXT_COL >= console.width
+        )
+        inline = "" if below else label
+        if animate:
+            _animate(console, size, inline)
+        else:
+            console.print(_frame(size, inline, 1.0))
+        if below:
+            console.print(Text(label, style="#a497d9"))
     if dry_run:
-        dash = "--" if use_ascii else "—"
+        dash = "--" if use_ascii or not interactive else "—"
         console.print()
         console.print(
             f"   [bold {WARNING_STYLE}]DRY RUN[/]"
             f" [dim]{dash} no changes will be made[/]"
         )
-    console.print()

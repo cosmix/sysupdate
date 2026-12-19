@@ -100,12 +100,9 @@ class StatusColumn(SpinnerColumn):
 
 
 class GradientBarColumn(ProgressColumn):
-    """Progress bar that reveals the banner gradient as it fills.
+    """Progress bar that reveals the nebula gradient as it fills.
 
-    The bar is pre-painted with the nebula gradient: filling it uncovers
-    the colors in place, echoing the banner's sheen reveal. Indeterminate
-    tasks show the sheen motif directly \u2014 a soft highlight band sweeping
-    across a dimmed gradient track.
+    Indeterminate tasks sweep a soft highlight across a dimmed track.
     """
 
     # Sheen band width (cells) and sweep speed (cells/second) while pulsing

@@ -19,7 +19,7 @@ from .banner import (
 )
 from .updaters.base import Package
 
-# Accent color per package manager, sampled along the banner gradient
+# Accent color per package manager, sampled along the progress bar gradient
 MANAGER_ACCENTS = {
     "APT": "#22d3ee",
     "Flatpak": "#3b82f6",

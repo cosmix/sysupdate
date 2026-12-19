@@ -4,21 +4,16 @@ import re
 from io import StringIO
 from typing import cast
 
+import pytest
 from rich.cells import cell_len
 from rich.console import Console
 
-from sysupdate import banner
+from sysupdate import _orbit, banner
 from sysupdate.banner import (
-    BLOCK_LOGO,
-    FIGLET_LOGO,
     GRADIENT_STOPS,
-    _select_logo,
-    banner_rows,
-    build_frame,
     gradient_rgb,
     gradient_rule,
     hex_to_rgb,
-    sheen_intensity,
     sheen_sweep_line,
     show_banner,
 )
@@ -26,12 +21,17 @@ from sysupdate.banner import (
 ANSI_PATTERN = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
 
 
+class TerminalBuffer(StringIO):
+    def isatty(self):
+        return True
+
+
 def make_console(width: int = 100, terminal: bool = False) -> Console:
     """Create a Console writing to a StringIO buffer."""
     return Console(
-        file=StringIO(),
+        file=TerminalBuffer() if terminal else StringIO(),
         width=width,
-        force_terminal=terminal or None,
+        force_terminal=terminal,
         color_system="truecolor",
     )
 
@@ -50,35 +50,8 @@ def console_text(console: Console) -> str:
     return ANSI_PATTERN.sub("", raw_output(console))
 
 
-class TestLogoArt:
-    """The art blocks must be rectangular for the diagonal math to hold."""
-
-    def test_block_logo_rows_uniform_width(self):
-        assert len({len(line) for line in BLOCK_LOGO}) == 1
-
-    def test_figlet_logo_rows_uniform_width(self):
-        assert len({len(line) for line in FIGLET_LOGO}) == 1
-
-    def test_figlet_logo_is_pure_ascii(self):
-        for line in FIGLET_LOGO:
-            assert line.isascii()
-
-    def test_block_logo_fits_80_columns(self):
-        assert len(BLOCK_LOGO[0]) + 2 * banner.MARGIN <= 80
-
-    def test_block_logo_cells_are_single_width(self):
-        for line in BLOCK_LOGO:
-            assert cell_len(line) == len(line)
-
-    def test_figlet_logo_narrower_than_block_logo(self):
-        assert len(FIGLET_LOGO[0]) < len(BLOCK_LOGO[0])
-
-    def test_block_logo_uses_shadow_chars(self):
-        assert any(ch in banner.SHADOW_CHARS for line in BLOCK_LOGO for ch in line)
-
-
 class TestGradientMath:
-    """Gradient sampling and sheen falloff."""
+    """Shared gradient sampling."""
 
     def test_gradient_endpoints(self):
         assert gradient_rgb(0.0) == GRADIENT_STOPS[0]
@@ -92,43 +65,6 @@ class TestGradientMath:
         # With 5 stops, t=0.5 lands exactly on the middle stop
         assert gradient_rgb(0.5) == GRADIENT_STOPS[2]
 
-    def test_sheen_peaks_at_band_center(self):
-        assert sheen_intensity(0.0) == 1.0
-
-    def test_sheen_decays_symmetrically(self):
-        assert sheen_intensity(4.0) == sheen_intensity(-4.0)
-        assert sheen_intensity(4.0) < sheen_intensity(1.0)
-        assert sheen_intensity(30.0) < 0.001
-
-
-class TestBuildFrame:
-    """Frame rendering."""
-
-    def test_final_frame_contains_logo_and_version(self):
-        rows = banner_rows(BLOCK_LOGO, "2.1.0", use_ascii=False)
-        plain = build_frame(rows).plain
-        assert BLOCK_LOGO[0] in plain
-        assert "v2.1.0" in plain
-
-    def test_sweep_before_art_renders_same_glyphs(self):
-        rows = banner_rows(BLOCK_LOGO, "2.1.0", use_ascii=False)
-        # Band far before the art: glyphs unrevealed but characters intact
-        assert build_frame(rows, sweep=-100.0).plain == build_frame(rows).plain
-
-    def test_unrevealed_frame_is_darker_than_final(self):
-        rows = banner_rows(BLOCK_LOGO, "2.1.0", use_ascii=False)
-
-        def first_glyph_color(frame):
-            for span in frame.spans:
-                if span.style and "#" in str(span.style):
-                    return str(span.style)
-            msg = "no colored span found"
-            raise AssertionError(msg)
-
-        dark = first_glyph_color(build_frame(rows, sweep=-100.0))
-        final = first_glyph_color(build_frame(rows))
-        assert dark != final
-
     def test_gradient_rule_width_and_style(self):
         rule = gradient_rule(40, use_ascii=False, indent=3)
         assert rule.plain == " " * 3 + "─" * 40
@@ -136,58 +72,108 @@ class TestBuildFrame:
         assert rule_ascii.plain == " " * 3 + "-" * 40
 
 
-class TestLogoSelection:
-    """Adaptive art selection by terminal capability and width."""
+class TestOrbit:
+    @pytest.mark.parametrize(
+        ("columns", "lines", "expected"),
+        [
+            (100, 24, _orbit.FULL),
+            (80, 11, _orbit.FULL),
+            (79, 24, _orbit.NARROW),
+            (60, 9, _orbit.NARROW),
+            (59, 24, _orbit.COMPACT),
+            (32, 7, _orbit.COMPACT),
+            (31, 24, None),
+            (80, 10, _orbit.NARROW),
+            (80, 8, _orbit.COMPACT),
+            (80, 6, None),
+        ],
+    )
+    def test_layout(self, columns, lines, expected):
+        console = make_console(columns, terminal=True)
+        console.height = lines
+        assert banner._layout(console, "v2.5.0") == expected
 
-    def test_wide_unicode_terminal_gets_block_logo(self):
-        assert _select_logo(100, use_ascii=False) is BLOCK_LOGO
+    @pytest.mark.parametrize("size", [_orbit.FULL, _orbit.NARROW, _orbit.COMPACT])
+    def test_frames_fit_and_rotate(self, size):
+        poses = set()
+        for index in range(21):
+            frame = banner._frame(size, "v2.5.0", index / 20)
+            rows = frame.plain.split("\n")
+            assert len(rows) == size.height
+            assert all(cell_len(row) < size.width for row in rows)
+            assert frame.plain.count("v2.5.0") == 1
+            poses.add(tuple(row[:14] for row in rows))
+        assert len(poses) > 10
 
-    def test_ascii_terminal_gets_figlet(self):
-        assert _select_logo(100, use_ascii=True) is FIGLET_LOGO
+    def test_resting_pose_and_wordmark(self):
+        rows = banner._frame(_orbit.FULL, "v2.5.0", 1.0).plain.split("\n")
+        assert rows[0] == "         ⢀⣀⣀⡀"
+        assert rows[3][25:] == "⣠⡶⠶⣶⡄⢰⣦  ⢠⣶⢀⣴⠶⢶⣦ ⢰⡆  ⣶ ⢰⣶⠶⢶⣄  ⣠⡶⠶⣾⡇⢠⣶⠶⢶⣄ ⠶⢾⡷⠶⠶ ⣠⡶⢶⣄"
+        assert rows[-1] == ""
 
-    def test_narrow_terminal_gets_figlet(self):
-        assert _select_logo(60, use_ascii=False) is FIGLET_LOGO
+    @pytest.mark.parametrize("width", [80, 60, 40])
+    def test_live_clears_previous_frame(self, monkeypatch, width):
+        # Even when the last lobe lifts off the bottom row it must be erased.
+        monkeypatch.setenv("TERM", "xterm-256color")
+        monkeypatch.setattr(banner, "_ORBIT_FRAMES", 1)
+        monkeypatch.setattr(banner.time, "sleep", lambda _seconds: None)
+        animated = make_console(width, terminal=True)
+        static = make_console(width, terminal=True)
+        show_banner(animated, "2.5.0", dry_run=False, use_ascii=False)
+        show_banner(static, "2.5.0", dry_run=False, use_ascii=False, animate=False)
+        still = console_text(static)
+        assert "\033[?25l" not in raw_output(static)
+        assert "\u2800" <= still.lstrip()[0] <= "\u28ff"
+        assert raw_output(animated).count("\033[2K") >= still.count("\n")
+        assert console_text(animated).endswith(still)
+        assert ("sysupdate" in still) == (width == 40)
 
 
 class TestShowBanner:
-    """The public entry point, static and animated paths."""
+    def test_forced_color_pipe_is_still_headless(self, monkeypatch):
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        console = Console(file=StringIO(), width=80)
+        show_banner(console, "2.5.0", dry_run=False, use_ascii=False)
+        assert raw_output(console) == "sysupdate v2.5.0\n"
+        sheen_sweep_line(console, [("done", (74, 222, 128), "")])
+        assert "?25l" not in raw_output(console)
 
-    def test_static_path_prints_version(self):
-        console = make_console()
-        show_banner(console, "2.1.0", dry_run=False, use_ascii=False)
-        output = console_text(console)
-        assert "v2.1.0" in output
-        assert "DRY RUN" not in output
+    @pytest.mark.parametrize(
+        ("width", "terminal", "use_ascii"),
+        [(100, False, False), (24, True, False), (80, True, True), (12, False, True)],
+    )
+    def test_plain_header(self, width, terminal, use_ascii):
+        console = make_console(width, terminal=terminal)
+        show_banner(console, "2.5.0", dry_run=False, use_ascii=use_ascii)
+        assert raw_output(console) == "sysupdate v2.5.0\n"
 
-    def test_static_path_dry_run_indicator(self):
-        console = make_console()
-        show_banner(console, "2.1.0", dry_run=True, use_ascii=False)
-        assert "DRY RUN" in console_text(console)
+    def test_long_version_never_overlaps_knot(self):
+        console = make_console(32, terminal=True)
+        version = "2.5.1.dev8+g8b2d4a375.d20261219"
+        show_banner(console, version, dry_run=False, use_ascii=False)
+        assert raw_output(console) == f"sysupdate v{version}\n"
 
-    def test_ascii_mode_avoids_unicode_blocks(self):
-        console = make_console()
-        show_banner(console, "2.1.0", dry_run=False, use_ascii=True)
-        output = console_text(console)
-        assert "█" not in output
-        assert "─" not in output
+    def test_development_version_below_compact_knot(self, monkeypatch):
+        monkeypatch.setenv("TERM", "xterm-256color")
+        console = make_console(40, terminal=True)
+        version = "2.5.1.dev8+g8b2d4a375.d20261219"
+        show_banner(console, version, dry_run=False, use_ascii=False, animate=False)
+        rows = console_text(console).splitlines()
+        assert len(rows) == 7
+        assert rows[2].endswith("sysupdate")
+        assert rows[-1] == f"v{version}"
+        assert all(cell_len(row) < 40 for row in rows)
 
-    def test_animated_path_renders_final_frame(self, monkeypatch):
-        # Zero duration: the sweep loop exits immediately, leaving only
-        # the final Live frame — exercises the Live code path quickly.
-        monkeypatch.setattr(banner, "ANIMATION_SECONDS", 0.0)
+    def test_dumb_terminal(self, monkeypatch):
+        monkeypatch.setenv("TERM", "dumb")
         console = make_console(terminal=True)
-        show_banner(console, "2.1.0", dry_run=False, use_ascii=False)
-        output = console_text(console)
-        assert "v2.1.0" in output
-        assert BLOCK_LOGO[0] in output
+        show_banner(console, "2.5.0", dry_run=False, use_ascii=False)
+        assert raw_output(console) == "sysupdate v2.5.0\n"
 
-    def test_animate_false_skips_live_on_terminal(self):
-        console = make_console(terminal=True)
-        show_banner(console, "2.1.0", dry_run=False, use_ascii=False, animate=False)
-        raw = raw_output(console)
-        # No Live cursor-hide control sequence: static path was used
-        assert "?25l" not in raw
-        assert "v2.1.0" in console_text(console)
+    def test_dry_run_indicator(self):
+        console = make_console()
+        show_banner(console, "2.1.0", dry_run=True, use_ascii=True)
+        assert "DRY RUN -- no changes will be made" in console_text(console)
 
 
 class TestColorHelpers:

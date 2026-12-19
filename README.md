@@ -1,5 +1,7 @@
 # sysupdate
 
+![Orbit knot logo and sysupdate wordmark](docs/sysupdate.png)
+
 A fast, beautiful CLI for managing system updates on Linux. Runs package manager updates concurrently with real-time progress tracking.
 
 ![Python](https://img.shields.io/badge/python-3.11+-blue)
@@ -31,9 +33,8 @@ Pacman runs first. Omarchy migrations start after Pacman finishes, and AUR after
 - **Parallel Downloads**: Uses aria2c for faster APT package downloads (optional)
 - **Real-time Progress**: Live progress bars with package names and speed
 - **Self-Update**: Built-in command to update sysupdate itself from GitHub Releases
-- **Gorgeous Terminal UI**: Animated startup banner with a diagonal sheen reveal,
-  truecolor gradient progress bars, and per-manager accent colors — with graceful
-  fallbacks for narrow, non-Unicode, or piped output
+- **Terminal UI**: Animated Orbit startup banner, truecolor gradient progress bars,
+  and per-manager accent colors
 - **Detailed Logging**: Timestamped logs saved for troubleshooting
 
 ## Installation
@@ -109,10 +110,22 @@ sysupdate self-update
 
 ### Example Output
 
-![sysupdate in action — animated gradient banner, live truecolor progress bars, and the end-of-run summary](docs/demo.gif)
+![Animated Orbit banner followed by APT and Flatpak progress bars and a package update summary](docs/demo.gif)
 
-_On Fedora, APT is replaced with DNF. On Arch, it's replaced with Pacman.
-Narrow or non-Unicode terminals automatically fall back to compact ASCII art._
+The demo shows a simulated APT and Flatpak run. On Fedora, the system package manager is DNF. On Arch, it's Pacman.
+
+Orbit adapts to the available terminal space.
+
+| Columns | Startup header |
+| --- | --- |
+| 80 or more | Full Orbit knot and wordmark |
+| 60–79 | Smaller knot and wordmark |
+| 32–59 | Compact knot with the name in plain text |
+| Below 32 | Plain `sysupdate v…` header |
+
+Short windows and long version strings may require a smaller layout.
+Redirected output, ASCII-only terminals and `TERM=dumb` get the plain header.
+Use `--no-animation` or `SYSUPDATE_NO_ANIMATION=1` for a static banner.
 
 ## Requirements
 

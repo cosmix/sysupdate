@@ -37,3 +37,31 @@
 **Why:** Assumed sysupdate runs unprivileged and escalates via `sudo` per command; never confirmed how it is launched.
 **Prevention:** sysupdate runs as root. Anything installed per-user (under `~/.local/bin` etc.) must run as `SUDO_USER` with that user's HOME and PATH. A login shell (`zsh -lc`) does not find `~/.local/bin` on this machine (PATH is set in .zshrc), so resolve binaries explicitly.
 **Fix:** cli_tools drops to `SUDO_USER` (uid/gid/groups, HOME, PATH with `~/.local/bin`) when euid is 0.
+
+## Orbit preview alignment
+
+**What happened:** The Orbit concept looks lopsided and its lowercase letters are unevenly spaced, especially the gap between the final t and e.
+**Why:** The final view retains a tilt and the wordmark puts every glyph on the same advance regardless of its contours. The short crossbar and open right side of the t exaggerate the gap.
+**Prevention:** Check the silhouette at rest and compare gaps between adjacent glyphs on the terminal dot grid.
+**Fix:** Use a face-on resting view and set the horizontal positions per letter pair in the preview, tucking the e toward the t.
+
+## Orbit preview leaves dots after animation
+
+**What happened:** Dots remain below Orbit after the preview settles.
+**Why:** The preview trims trailing blank cells, so shorter rows can leave parts of earlier frames visible.
+**Prevention:** Check the terminal state after replaying every cursor movement as well as the final frame in isolation.
+**Fix:** Clear the unused portion of each animated row and compare the replayed screen with the static render.
+
+## Forced color on piped banners
+
+**What happened:** With FORCE_COLOR=1, a piped Orbit header emitted cursor sequences and all animation frames.
+**Why:** Rich treats forced color as terminal capability even when the stream is a pipe.
+**Prevention:** Include forced-color output in headless regression tests.
+**Fix:** Check the output stream for a TTY before starting the banner or summary animation.
+
+## Compact preview and development version length
+
+**What happened:** A 40-column terminal showed only the plain header in the checkout even though the compact preview fits.
+**Why:** The generated development version is longer than the release version used in the preview and cannot sit beside the knot.
+**Prevention:** Include both release and development version lengths in narrow terminal checks.
+**Fix:** Put a long version below the compact knot when a spare row is available and the label fits on that row.

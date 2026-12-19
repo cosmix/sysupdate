@@ -144,7 +144,7 @@ class SysUpdateCLI:
                 self.console.set_window_title("sysupdate")
 
     def _print_header(self) -> None:
-        """Print the animated sheen banner (delegates to banner module)."""
+        """Print Orbit or the plain version header."""
         show_banner(
             self.console,
             __version__,
