@@ -14,7 +14,7 @@
 | [conventions.md](conventions.md) | Coding conventions discovered in the codebase | 198 |
 | [mistakes.md](mistakes.md) | Mistakes made and lessons learned - what to avoid | 39 |
 | [stack.md](stack.md) | Dependencies, frameworks, and tooling used in the project | 10 |
-| [concerns.md](concerns.md) | Technical debt, warnings, and issues to address | 64 |
+| [concerns.md](concerns.md) | Technical debt, warnings, and issues to address | 62 |
 
 ## Tier 2 — Topics
 
@@ -33,6 +33,7 @@
 | [sandbox-docker-socket](mistakes/sandbox-docker-socket.md) | Run docker with BypassSandbox; seed with -Syu and pass --cap-add SYS_ADMIN | 7 |
 | [subagent-format-scope](mistakes/subagent-format-scope.md) | Glob ruff format touches pre-existing unformatted files | 10 |
 | [subagent-git-ops](mistakes/subagent-git-ops.md) | Use git show HEAD:path, never stash, to inspect HEAD | 10 |
+| [tolerated-test-failures](mistakes/tolerated-test-failures.md) | Never wave through failing tests as pre-existing; fix them | 7 |
 
 ### concerns
 
