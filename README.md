@@ -114,19 +114,6 @@ sysupdate self-update
 
 The demo shows a simulated APT and Flatpak run. On Fedora, the system package manager is DNF. On Arch, it's Pacman.
 
-Orbit adapts to the available terminal space.
-
-| Columns | Startup header |
-| --- | --- |
-| 80 or more | Full Orbit knot and wordmark |
-| 60–79 | Smaller knot and wordmark |
-| 32–59 | Compact knot with the name in plain text |
-| Below 32 | Plain `sysupdate v…` header |
-
-Short windows and long version strings may require a smaller layout.
-Redirected output, ASCII-only terminals and `TERM=dumb` get the plain header.
-Use `--no-animation` or `SYSUPDATE_NO_ANIMATION=1` for a static banner.
-
 ## Requirements
 
 - Python 3.11+

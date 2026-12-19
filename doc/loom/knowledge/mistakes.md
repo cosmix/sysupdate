@@ -86,3 +86,10 @@
 **Why:** The runner selected amd64v3 packages. User-mode QEMU also loads the host dynamic linker and shared libraries, which the launcher compiler flags do not control. The log does not identify the faulting library.
 **Prevention:** Use a baseline runner for the x86-64 build and cold-start check. Keep the emulator check in place.
 **Fix:** Pin that job to Ubuntu 24.04 and verify the resulting release artifact with an empty cache on a non-AVX CPU model.
+
+## README demo clutter
+
+**What happened:** The README explained Orbit sizing in detail below the animated GIF.
+**Why:** The demo section included terminal layout rules that distracted from the example.
+**Prevention:** Keep the example focused on the output. Leave banner layout rules in the architecture notes.
+**Fix:** Remove the sizing table and banner explanation below the GIF.
