@@ -7,20 +7,20 @@ A fast, beautiful CLI for managing system updates on Linux. Runs package manager
 
 ## Supported Package Managers
 
-| Package Manager | Distribution                         |
-| --------------- | ------------------------------------ |
-| APT             | Debian, Ubuntu, Linux Mint, Pop!\_OS |
-| DNF             | Fedora, RHEL, CentOS, Rocky Linux    |
-| Pacman          | Arch Linux, Manjaro, EndeavourOS     |
-| Flatpak         | All distributions                    |
-| Snap            | All distributions                    |
-| AUR             | Arch-based, with yay or paru         |
-| mise            | All distributions                    |
-| Omarchy         | Omarchy (migrations)                 |
+| Package Manager | Distribution                              |
+| --------------- | ----------------------------------------- |
+| APT             | Debian, Ubuntu, Linux Mint, Pop!\_OS      |
+| DNF             | Fedora, RHEL, CentOS, Rocky Linux         |
+| Pacman          | Arch Linux, Manjaro, EndeavourOS, CachyOS |
+| Flatpak         | All distributions                         |
+| Snap            | All distributions                         |
+| AUR             | Arch-based, with yay or paru              |
+| mise            | All distributions                         |
+| Omarchy         | Omarchy (migrations)                      |
 
 When installed, Claude Code, Codex CLI, and Antigravity CLI are updated with `claude update`, `codex update`, and `agy update`, respectively. Under `sudo` they run as the invoking user, so per-user installs in `~/.local/bin` are found and stay owned by that user. These tools are skipped during dry runs.
 
-AUR updates use `yay` (or `paru` when yay is missing) and run as the invoking user, since makepkg refuses to run as root; they are skipped when sysupdate runs as root without `sudo`. mise tools are upgraded with `mise upgrade`, also as the invoking user. On Omarchy, pending migrations are applied with `omarchy-migrate`, and Pacman runs with `--overwrite /usr/share/omarchy/*` as Omarchy's own updater does.
+AUR updates use `yay` (or `paru` when yay is missing) and run as the invoking user, since makepkg refuses to run as root; they are skipped when sysupdate runs as root without `sudo`. mise tools are upgraded with `mise upgrade`, also as the invoking user. On Omarchy, pending migrations are applied with `omarchy-migrate`, and Pacman runs with `--overwrite /usr/share/omarchy/*` as Omarchy's own updater does. CachyOS needs no special handling: its pacman, its optimized repositories, and paru (its default AUR helper) are used just as on Arch.
 
 Pacman runs first. Omarchy migrations start after Pacman finishes, and AUR after both, because of the pacman lock and because migrations need the new packages. If Pacman fails, the updaters that wait for it are skipped and reported as failures. Everything else runs concurrently.
 
@@ -133,9 +133,12 @@ Logs are saved to `/var/log/sysupdate/` when running as root, or `~/.local/state
 sysupdate_YYYYMMDD_HHMMSS_main.log
 sysupdate_YYYYMMDD_HHMMSS_apt.log      # Debian/Ubuntu
 sysupdate_YYYYMMDD_HHMMSS_dnf.log      # Fedora/RHEL
-sysupdate_YYYYMMDD_HHMMSS_pacman.log   # Arch
+sysupdate_YYYYMMDD_HHMMSS_pacman.log   # Arch-based (Arch, CachyOS, Manjaro, ...)
 sysupdate_YYYYMMDD_HHMMSS_flatpak.log
 sysupdate_YYYYMMDD_HHMMSS_snap.log
+sysupdate_YYYYMMDD_HHMMSS_aur.log
+sysupdate_YYYYMMDD_HHMMSS_mise.log
+sysupdate_YYYYMMDD_HHMMSS_omarchy.log
 sysupdate_YYYYMMDD_HHMMSS_claude.log
 sysupdate_YYYYMMDD_HHMMSS_codex.log
 sysupdate_YYYYMMDD_HHMMSS_agy.log
@@ -164,6 +167,28 @@ Utility to simulate package downgrades for testing:
 ./test_downgrade.sh --count 5    # Downgrade 5 packages
 ./test_downgrade.sh              # Downgrade 3 packages (default)
 ```
+
+### Testing on Arch-family containers
+
+Pacman and AUR behavior can be checked against real Arch Linux or CachyOS images (`archlinux:latest`, `cachyos/cachyos:latest`, `cachyos/cachyos-v3:latest`).
+
+```bash
+./build-binary.sh --embed
+docker run --rm -it --cap-add SYS_ADMIN \
+  -v "$PWD/sysupdate-local:/opt/sysupdate:ro" cachyos/cachyos:latest bash
+
+# inside the container
+pacman -Syu --noconfirm --needed sudo pacman-contrib fakeroot
+useradd -m tester
+mkdir -p /etc/sudoers.d && echo 'tester ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/tester
+pacman -U --noconfirm https://archive.archlinux.org/packages/n/nano/nano-9.3-1-x86_64.pkg.tar.zst
+su - tester -c '/opt/sysupdate --no-animation'
+```
+
+- Seed with `pacman -Syu`, never `-Sy` followed by `-S`. A partial upgrade breaks on soname bumps.
+- `--cap-add SYS_ADMIN` lets pacman's hook sandbox run the post-transaction hooks.
+- `checkupdates` needs `fakeroot`.
+- The first run of the binary needs network access to install its Python dependencies.
 
 ## Legacy Script
 

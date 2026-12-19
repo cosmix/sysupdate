@@ -218,7 +218,7 @@ class _UpgradeProgress:
 
 
 class PacmanUpdater(BaseUpdater):
-    """Updater for Pacman packages (Arch Linux, Manjaro, EndeavourOS, etc.)."""
+    """Updater for Pacman packages (Arch Linux, CachyOS, Manjaro, EndeavourOS, etc.)."""
 
     def __init__(self, extra_args: Sequence[str] = (), env: Sequence[str] = ()) -> None:
         super().__init__()
