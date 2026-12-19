@@ -111,13 +111,27 @@ jobs:
           PYAPP_PROJECT_VERSION: ${{ needs.build-wheel.outputs.version }}
           PYAPP_PROJECT_PATH: ${{ github.workspace }}/wheel/${{ needs.build-wheel.outputs.wheel_name }}
           PYAPP_DISTRIBUTION_EMBED: ${{ inputs.embed_python && '1' || '0' }}
-          # PyApp defaults to the x86-64-v3 Python build, which dies with SIGILL
-          # on CPUs without AVX2 (including Proxmox's default kvm64/x86-64-v2 VMs).
+          # The Python variant does not cover the launcher. Its TLS CPU probe
+          # must itself run on CPUs without AVX, before Python is downloaded.
           PYAPP_DISTRIBUTION_VARIANT: v1
+          CFLAGS_x86_64_unknown_linux_gnu: -march=x86-64 -mtune=generic
+          RUSTFLAGS: -C target-cpu=x86-64
         run: |
           cd pyapp
           cargo build --release
           cp target/release/pyapp ../sysupdate-linux-x86_64
+
+      - name: Test first launch without AVX
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          # A warm cache skips the HTTPS code that needs testing.
+          test_root=$(mktemp -d)
+          export XDG_CACHE_HOME="$test_root/cache"
+          export XDG_DATA_HOME="$test_root/data"
+          timeout 180 qemu-x86_64 -cpu Westmere ./sysupdate-linux-x86_64 --version |
+            grep -E '^sysupdate [0-9]'
 
       - name: Upload binary artifact
         uses: actions/upload-artifact@v6

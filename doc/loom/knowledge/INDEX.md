@@ -12,7 +12,7 @@
 | [entry-points.md](entry-points.md) | Key files agents should read first | 76 |
 | [patterns.md](patterns.md) | Architectural patterns discovered in the codebase | 221 |
 | [conventions.md](conventions.md) | Coding conventions discovered in the codebase | 198 |
-| [mistakes.md](mistakes.md) | Mistakes made and lessons learned - what to avoid | 74 |
+| [mistakes.md](mistakes.md) | Mistakes made and lessons learned - what to avoid | 81 |
 | [stack.md](stack.md) | Dependencies, frameworks, and tooling used in the project | 10 |
 | [concerns.md](concerns.md) | Technical debt, warnings, and issues to address | 62 |
 
@@ -39,4 +39,4 @@
 
 | Topic | Blurb | Lines |
 | --- | --- | --- |
-| [pyapp-cpu-variant](concerns/pyapp-cpu-variant.md) | x86_64 binary pins v1 Python; PyApp's v3 default exits silently without AVX2 | 7 |
+| [pyapp-cpu-variant](concerns/pyapp-cpu-variant.md) | x86_64 binary pins v1 Python; PyApp's v3 default exits silently without AVX2 | 9 |

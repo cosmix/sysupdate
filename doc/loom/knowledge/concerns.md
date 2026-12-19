@@ -55,7 +55,7 @@ run_update scaffolding, buffer reading, version fetching.
 
 ## PyApp binary CPU level
 
-The x86_64 release binary pins PyApp's baseline (v1) Python build; PyApp's default v3 build exits silently on CPUs without AVX2. See [concerns/pyapp-cpu-variant](concerns/pyapp-cpu-variant.md).
+The x86_64 build targets baseline x86-64 for Rust, native C dependencies and Python. The release workflow checks a cold launch under QEMU without AVX. See [concerns/pyapp-cpu-variant](concerns/pyapp-cpu-variant.md).
 
 ## Host- and sandbox-sensitive tests
 

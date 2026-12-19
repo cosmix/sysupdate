@@ -40,10 +40,12 @@ fi
 echo "Building binary (embed_python=$EMBED_PYTHON)..."
 cd "$PYAPP_DIR"
 
-# PyApp defaults to the x86-64-v3 Python build, which dies with SIGILL on CPUs
-# without AVX2. Other architectures have no variants, so leave it unset there.
+# Target baseline x86-64 for both Python and the native launcher's TLS code.
+# Other architectures have no PyApp distribution variants.
 if [[ "$(uname -m)" == "x86_64" ]]; then
     export PYAPP_DISTRIBUTION_VARIANT="v1"
+    export CFLAGS_x86_64_unknown_linux_gnu="${CFLAGS_x86_64_unknown_linux_gnu:-${CFLAGS:-}} -march=x86-64 -mtune=generic"
+    export RUSTFLAGS="${RUSTFLAGS:-} -C target-cpu=x86-64"
 fi
 
 PYAPP_PROJECT_NAME=sysupdate \

@@ -72,3 +72,10 @@
 **Why:** The privilege path assumes sudo is installed even when the effective user already has root privileges.
 **Prevention:** Test a root process with no sudo executable as well as an unprivileged user.
 **Fix:** Skip redundant elevation for root and retain it for unprivileged callers.
+
+## Non-AVX VM crashes on the first HTTPS download
+
+**What happened:** The v2.5.3 Linux x86_64 binary raised SIGILL on a QEMU CPU with SSE4.2 and AES but no AVX. All four kernel reports identified reqwest-interna at mapping offset 0xe5790. The official executable has vmovd at ELF address 0x217790. A cold QEMU run reproduced exit 132 there.
+**Why:** PYAPP_DISTRIBUTION_VARIANT=v1 selects the Python runtime only. The native launcher used AVX in its TLS CPU detection before it could download Python. A cached runtime bypassed that path.
+**Prevention:** Exercise the final launcher with empty XDG cache and data directories under a non-AVX CPU model before publishing it.
+**Fix:** Compile the x86_64 launcher and its C dependencies for baseline x86-64, keeping the v1 Python selection.
