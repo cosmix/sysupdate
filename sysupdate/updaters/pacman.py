@@ -35,6 +35,10 @@ _INSTALL_LINE = re.compile(
     r"^\((\d+)/(\d+)\)\s+(upgrading|installing|reinstalling)\s+(\S+)",
     re.IGNORECASE,
 )
+# Without a TTY pacman disables its progress bar and prints "upgrading foo..."
+_PLAIN_INSTALL_LINE = re.compile(
+    r"^(upgrading|installing|reinstalling)\s+(\S+?)\.\.\.$", re.IGNORECASE
+)
 
 
 def _parse_check_updates(output: str) -> list[Package]:
@@ -111,6 +115,7 @@ class _UpgradeProgress:
         self._report = report
         self._added: set[str] = set()
         self._last_progress = 0.0
+        self._seen = 0
 
     def handle(self, line: str) -> bool:
         """Process one output line.
@@ -141,18 +146,37 @@ class _UpgradeProgress:
             )
             return False
 
-        # Detect install phase: "(x/y) upgrading" or "(x/y) installing"
+        # Detect install phase: "(x/y) upgrading" or plain "upgrading pkg..."
         install_match = _INSTALL_LINE.search(line)
         if install_match:
-            self._on_install(install_match)
+            self._on_install(
+                int(install_match.group(1)),
+                int(install_match.group(2)),
+                install_match.group(3),
+                install_match.group(4),
+            )
+            return False
+
+        plain_match = _PLAIN_INSTALL_LINE.match(line.strip())
+        if plain_match:
+            self._seen += 1
+            self._on_install(
+                self._seen,
+                max(len(self._pending), self._seen),
+                plain_match.group(1),
+                plain_match.group(2),
+            )
         return False
 
-    def _on_install(self, match: re.Match[str]) -> None:
+    def _on_install(
+        self,
+        current_idx: int,
+        total_idx: int,
+        action: str,
+        pkg_name: str,
+    ) -> None:
         """Report install progress and record upgraded packages."""
-        current_idx = int(match.group(1))
-        total_idx = int(match.group(2))
-        action = match.group(3).lower()
-        pkg_name = match.group(4)
+        action = action.lower()
 
         # Progress: 50-100% for install phase
         progress = _INSTALL_START + (current_idx / max(total_idx, 1)) * (
