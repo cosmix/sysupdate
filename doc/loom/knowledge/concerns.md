@@ -59,4 +59,4 @@ The x86_64 release binary pins PyApp's baseline (v1) Python build; PyApp's defau
 
 ## Host- and sandbox-sensitive tests
 
-RESOLVED 2026-12-19: availability tests patch `command_on_path` instead of `asyncio.create_subprocess_exec` (the snap, pacman, apt, flatpak and dnf availability tests checked the host's PATH), and an autouse fixture in `tests/conftest.py` points `XDG_STATE_HOME` at `tmp_path`, so updater logs never touch the real home. The suite must pass with zero failures on any host and in the read-only sandbox, with no environment overrides. New availability tests must patch the module's `command_on_path` or `shutil.which`. The PyApp binary still needs a writable `XDG_DATA_HOME` and network access on first run.
+Availability tests patch the module’s command_on_path or shutil.which to isolate the host PATH. The isolated_logs fixture redirects updater logs to tmp_path for both root and unprivileged runs. XDG_STATE_HOME alone cannot redirect root logs. Privilege-sensitive tests control os.geteuid through the entire operation, including availability checks. The PyApp binary needs a writable XDG_DATA_HOME and network access on first run.

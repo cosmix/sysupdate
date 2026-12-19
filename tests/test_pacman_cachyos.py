@@ -78,6 +78,7 @@ async def test_upgrade_records_cachyos_packages() -> None:
         progress_updates.append(update)
 
     with (
+        patch("os.geteuid", return_value=1000),
         patch("sysupdate.updaters.pacman.command_on_path", return_value=True),
         patch("sysupdate.updaters.base.UpdateLogger", return_value=MagicMock()),
         patch(

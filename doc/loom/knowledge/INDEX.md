@@ -9,10 +9,10 @@
 | File | Description | Lines |
 | --- | --- | --- |
 | [architecture.md](architecture.md) | High-level component relationships, data flow, module dependencies | 180 |
-| [entry-points.md](entry-points.md) | Key files agents should read first | 82 |
-| [patterns.md](patterns.md) | Architectural patterns discovered in the codebase | 224 |
+| [entry-points.md](entry-points.md) | Key files agents should read first | 76 |
+| [patterns.md](patterns.md) | Architectural patterns discovered in the codebase | 221 |
 | [conventions.md](conventions.md) | Coding conventions discovered in the codebase | 198 |
-| [mistakes.md](mistakes.md) | Mistakes made and lessons learned - what to avoid | 67 |
+| [mistakes.md](mistakes.md) | Mistakes made and lessons learned - what to avoid | 74 |
 | [stack.md](stack.md) | Dependencies, frameworks, and tooling used in the project | 10 |
 | [concerns.md](concerns.md) | Technical debt, warnings, and issues to address | 62 |
 
@@ -22,7 +22,7 @@
 
 | Topic | Blurb | Lines |
 | --- | --- | --- |
-| [updater-ordering](architecture/updater-ordering.md) | Updater run order (OrderGate), user-level updaters, Omarchy handling | 7 |
+| [updater-ordering](architecture/updater-ordering.md) | Updater run order (OrderGate), user-level updaters, Omarchy handling | 13 |
 
 ### mistakes
 

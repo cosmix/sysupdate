@@ -65,3 +65,10 @@
 **Why:** The generated development version is longer than the release version used in the preview and cannot sit beside the knot.
 **Prevention:** Include both release and development version lengths in narrow terminal checks.
 **Fix:** Put a long version below the compact knot when a spare row is available and the label fits on that row.
+
+## Root execution without sudo
+
+**What happened:** A user running sysupdate directly as root reported failure when sudo is absent.
+**Why:** The privilege path assumes sudo is installed even when the effective user already has root privileges.
+**Prevention:** Test a root process with no sudo executable as well as an unprivileged user.
+**Fix:** Skip redundant elevation for root and retain it for unprivileged callers.

@@ -131,7 +131,8 @@ Use `--no-animation` or `SYSUPDATE_NO_ANIMATION=1` for a static banner.
 
 - Python 3.11+
 - Linux (Debian/Ubuntu, Fedora/RHEL, Arch, or derivatives)
-- `sudo` privileges
+- Root access for system updates. When running as root, sysupdate runs
+  privileged commands directly. Other users need `sudo`.
 - At least one supported package manager (APT, DNF, or Pacman)
 - `flatpak` (optional)
 - `snap` (optional)

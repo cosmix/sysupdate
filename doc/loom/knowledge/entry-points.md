@@ -5,15 +5,9 @@
 
 ## CLI Entry Point
 
-- `sysupdate/__main__.py:24-57` - `main()` function, the primary entry point
-  - Parses CLI arguments (--verbose, --dry-run, --version)
-  - Validates sudo access via `check_sudo()`
-  - Instantiates `SysUpdateCLI` from `sysupdate/app.py`
-  - Calls `cli.run()` to start the update process
-
-- `pyproject.toml:33` - Package entry point definition
-  - `sysupdate = "sysupdate.__main__:main"`
-  - Enables running as `sysupdate` command after installation
+- `pyproject.toml` maps the `sysupdate` command to `sysupdate.__main__:main`, which parses update options and dispatches the self-update subcommand separately.
+- `cmd_update()` calls `check_sudo()` and keeps credentials warm only for non-root, non-dry runs. It constructs `app.SysUpdateCLI` and propagates the return code of `cli.run()`.
+- `utils.user_exec.is_root()` checks the effective UID. `sudo_prefix()` supplies the optional elevation prefix for APT, Pacman and aria2 installation. Per-user tools still use `user_exec_context()`.
 
 ## Application Core
 

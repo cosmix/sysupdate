@@ -14,6 +14,7 @@ from rich.markup import escape
 from . import __version__
 from .banner import DEFAULT_ACCENT, ERROR_STYLE
 from .console import console
+from .utils.user_exec import is_root
 
 
 def check_sudo() -> bool:
@@ -80,8 +81,8 @@ def cmd_update(args: argparse.Namespace) -> int:
     Returns:
         Exit code of the update run, or 1 if sudo access failed.
     """
-    # Dry runs make no changes, so they need no sudo credentials.
-    if not args.dry_run and not check_sudo():
+    needs_sudo = not args.dry_run and not is_root()
+    if needs_sudo and not check_sudo():
         console.print(f"\n[bold {ERROR_STYLE}]sudo access failed[/] [dim]- exiting[/]")
         return 1
 
@@ -95,7 +96,7 @@ def cmd_update(args: argparse.Namespace) -> int:
         no_animation=args.no_animation,
     )
 
-    if args.dry_run:
+    if not needs_sudo:
         return cli.run()
 
     # Keep sudo's timestamp warm for the whole run so a long upgrade never

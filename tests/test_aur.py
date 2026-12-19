@@ -15,9 +15,10 @@ def _which(found: set[str]):
 
 
 @pytest.fixture
-def updater() -> AurUpdater:
-    with patch("os.geteuid", return_value=1000):
-        return AurUpdater()
+def updater(monkeypatch: pytest.MonkeyPatch) -> AurUpdater:
+    # check_available checks the effective UID after construction too.
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+    return AurUpdater()
 
 
 async def _available(updater: AurUpdater, found: set[str]) -> bool:

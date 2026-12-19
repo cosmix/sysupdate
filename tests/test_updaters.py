@@ -85,6 +85,25 @@ class TestAptUpdater:
         """Create an AptUpdater instance."""
         return AptUpdater()
 
+    @pytest.mark.parametrize(("euid", "prefix"), [(0, ()), (1000, ("sudo",))])
+    async def test_privileged_commands(self, updater, euid, prefix, monkeypatch):
+        monkeypatch.setattr("os.geteuid", lambda: euid)
+        process = AsyncMock(returncode=0)
+        process.communicate.return_value = (b"", b"")
+        process.stdout.readline.return_value = b""
+        with patch("asyncio.create_subprocess_exec", return_value=process) as spawn:
+            await updater.check_updates()
+            assert await updater._run_apt_update(lambda _: None)
+            await updater._run_apt_upgrade(lambda _: None)
+            await updater._run_apt_install_from_cache(lambda _: None, total_packages=1)
+        assert [call.args for call in spawn.await_args_list] == [
+            (*prefix, "apt", "update"),
+            ("apt", "list", "--upgradable"),
+            (*prefix, "apt", "update"),
+            (*prefix, "apt-get", "full-upgrade", "-y"),
+            (*prefix, "apt-get", "-y", "--no-download", "dist-upgrade"),
+        ]
+
     async def test_check_available_true(self, updater):
         """Test check_available when apt exists."""
         with patch("sysupdate.updaters.apt.command_on_path", return_value=True):

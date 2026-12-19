@@ -1035,6 +1035,22 @@ class TestSelfUpdaterE2E:
 class TestBinaryReplacement:
     """E2E tests for binary replacement functionality."""
 
+    @pytest.mark.parametrize("euid", [0, 1000])
+    async def test_unwritable_binary_only_uses_sudo_for_nonroot(self, tmp_path, euid):
+        current = tmp_path / "sysupdate"
+        new = tmp_path / "new"
+        current.write_bytes(b"old")
+        new.write_bytes(b"new")
+        with (
+            patch("os.geteuid", return_value=euid),
+            patch("sysupdate.selfupdate.binary.can_write_to_path", return_value=False),
+            patch("sysupdate.selfupdate.binary._replace_direct") as direct,
+            patch("sysupdate.selfupdate.binary._replace_with_sudo") as sudo,
+        ):
+            await replace_binary(current, new)
+        assert direct.await_count == int(euid == 0)
+        assert sudo.await_count == int(euid != 0)
+
     async def test_replace_binary_same_filesystem(self, tmp_path):
         """Test replacing binary when both files are on same filesystem."""
         # Create "current" binary

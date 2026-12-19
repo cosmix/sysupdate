@@ -12,6 +12,27 @@ from sysupdate.utils.aria2 import (
 )
 
 
+@pytest.fixture
+def unprivileged(monkeypatch):
+    monkeypatch.setattr("os.geteuid", lambda: 1000)
+
+
+@pytest.mark.parametrize(
+    ("manager", "args", "hint"),
+    [
+        ("apt", ["install", "-y"], "apt install aria2"),
+        ("dnf", ["install", "-y"], "dnf install aria2"),
+        ("pacman", ["-S", "--noconfirm"], "pacman -S aria2"),
+    ],
+)
+def test_root_install_command_and_hint(manager, args, hint, monkeypatch):
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setattr("shutil.which", lambda name: name if name == manager else None)
+    assert _detect_install_command() == [manager, *args, "aria2"]
+    assert _install_hint() == hint
+
+
+@pytest.mark.usefixtures("unprivileged")
 class TestDetectInstallCommand:
     """Tests for _detect_install_command."""
 
@@ -61,6 +82,7 @@ class TestDetectInstallCommand:
         assert result[1] == "apt"
 
 
+@pytest.mark.usefixtures("unprivileged")
 class TestInstallHint:
     """Tests for _install_hint."""
 

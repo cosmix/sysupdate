@@ -18,6 +18,7 @@ from sysupdate.banner import (
 )
 
 from . import invalidate_cache
+from .user_exec import sudo_prefix
 
 
 def _detect_install_command() -> list[str] | None:
@@ -29,23 +30,20 @@ def _detect_install_command() -> list[str] | None:
 
     """
     if shutil.which("apt"):
-        return ["sudo", "apt", "install", "-y", "aria2"]
+        return [*sudo_prefix(), "apt", "install", "-y", "aria2"]
     if shutil.which("dnf"):
-        return ["sudo", "dnf", "install", "-y", "aria2"]
+        return [*sudo_prefix(), "dnf", "install", "-y", "aria2"]
     if shutil.which("pacman"):
-        return ["sudo", "pacman", "-S", "--noconfirm", "aria2"]
+        return [*sudo_prefix(), "pacman", "-S", "--noconfirm", "aria2"]
     return None
 
 
 def _install_hint() -> str:
     """Return a human-readable install hint based on the detected package manager."""
-    if shutil.which("apt"):
-        return "sudo apt install aria2"
-    if shutil.which("dnf"):
-        return "sudo dnf install aria2"
-    if shutil.which("pacman"):
-        return "sudo pacman -S aria2"
-    return "your package manager"
+    command = _detect_install_command()
+    if command is None:
+        return "your package manager"
+    return " ".join(arg for arg in command if arg not in {"-y", "--noconfirm"})
 
 
 async def prompt_install_aria2(console: Console) -> bool:

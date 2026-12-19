@@ -7,6 +7,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from sysupdate.utils.user_exec import is_root
+
 
 def get_architecture() -> str:
     """Detect system architecture.
@@ -177,7 +179,7 @@ async def replace_binary(
 ) -> tuple[bool, str]:
     """Replace the current binary with a new one atomically.
 
-    Uses sudo if write permission is not available.
+    Uses sudo only for a non-root caller without write permission.
     Replacement is atomic using rename to avoid corruption.
 
     Args:
@@ -193,8 +195,7 @@ async def replace_binary(
     if precheck_error:
         return False, precheck_error
 
-    # Check if we need sudo
-    needs_sudo = not can_write_to_path(current_path)
+    needs_sudo = not is_root() and not can_write_to_path(current_path)
 
     # Create backup path (same directory as current)
     backup_path = current_path.with_suffix(".bak")

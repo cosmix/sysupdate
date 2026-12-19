@@ -182,12 +182,9 @@ Custom progress columns in app.py:
 
 ## Self-Update Binary Replacement
 
-- Detect binary: PYAPP env → /proc/{ppid}/exe → sys.executable → shutil.which
-- Architecture: platform.machine() maps to x86_64/aarch64
-- Download: aiohttp to temp dir → SHA256 verify → chmod 755
-- Replace: backup current (.bak) → move new into place → remove backup
-- Rollback: if move fails, restore from backup
-- Sudo path: checks can_write_to_path(), uses sudo mv if needed
+- `selfupdate.binary.get_binary_path()` checks PYAPP, the parent executable, sys.executable and PATH. The supported Linux architectures are x86_64 and aarch64.
+- Download to a temporary directory, verify SHA256, then validate the paths and set executable permissions.
+- Root and writable installs use direct replacement. Try atomic rename first and fall back to backup, move and restore on failure. Only non-root callers lacking write permission take the sudo path.
 
 ## Buffer Reading Pattern (shared across DNF, Pacman, Snap, Flatpak)
 

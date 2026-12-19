@@ -38,10 +38,10 @@ class TestGetLogDir:
         """Non-root without XDG_STATE_HOME should use ~/.local/state/sysupdate/logs."""
         with (
             patch("os.geteuid", return_value=1000),
-            patch.dict(os.environ, {}, clear=True),
+            patch.dict(os.environ, {"HOME": "/home/alice"}, clear=True),
         ):
             result = _get_log_dir()
-        assert result == Path.home() / ".local" / "state" / "sysupdate" / "logs"
+        assert result == Path("/home/alice/.local/state/sysupdate/logs")
 
     def test_non_root_xdg_override(self):
         """XDG_STATE_HOME should override the default state directory."""
@@ -56,10 +56,12 @@ class TestGetLogDir:
         """An empty XDG_STATE_HOME string should fall through to the default."""
         with (
             patch("os.geteuid", return_value=1000),
-            patch.dict(os.environ, {"XDG_STATE_HOME": ""}, clear=True),
+            patch.dict(
+                os.environ, {"HOME": "/home/alice", "XDG_STATE_HOME": ""}, clear=True
+            ),
         ):
             result = _get_log_dir()
-        assert result == Path.home() / ".local" / "state" / "sysupdate" / "logs"
+        assert result == Path("/home/alice/.local/state/sysupdate/logs")
 
 
 # ---------------------------------------------------------------------------

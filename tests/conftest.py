@@ -16,9 +16,11 @@ def clear_availability_cache():
 
 
 @pytest.fixture(autouse=True)
-def isolated_state_home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep updater logs out of the real home directory."""
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+def isolated_logs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Keep updater logs out of both /var/log and the real home directory."""
+    monkeypatch.setattr(
+        "sysupdate.utils.logging._get_log_dir", lambda: tmp_path / "logs"
+    )
 
 
 @pytest.fixture

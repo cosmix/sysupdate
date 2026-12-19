@@ -7,6 +7,7 @@ import os
 from sysupdate.utils import command_available, command_on_path
 from sysupdate.utils.logging import UpdateLogger
 from sysupdate.utils.parsing import parse_apt_output
+from sysupdate.utils.user_exec import sudo_prefix
 
 from .apt_cache import is_apt_available
 from .apt_output import (
@@ -76,7 +77,7 @@ class AptUpdater(BaseUpdater):
         """
         try:
             proc = await asyncio.create_subprocess_exec(
-                "sudo",
+                *sudo_prefix(),
                 "apt",
                 "update",
                 stdout=asyncio.subprocess.PIPE,
@@ -238,9 +239,9 @@ class AptUpdater(BaseUpdater):
             self._cleanup()
 
     async def _spawn_apt_get(self, *args: str) -> None:
-        """Start ``sudo apt-get <args>`` with merged, piped output."""
+        """Start apt-get with merged, piped output."""
         self._process = await asyncio.create_subprocess_exec(
-            "sudo",
+            *sudo_prefix(),
             "apt-get",
             *args,
             stdout=asyncio.subprocess.PIPE,
@@ -302,7 +303,7 @@ class AptUpdater(BaseUpdater):
         """
         try:
             self._process = await asyncio.create_subprocess_exec(
-                "sudo",
+                *sudo_prefix(),
                 "apt",
                 "update",
                 stdout=asyncio.subprocess.PIPE,

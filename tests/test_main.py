@@ -53,16 +53,37 @@ class TestCheckSudo:
 class TestCmdUpdate:
     """Tests for cmd_update() function."""
 
+    def test_root_skips_sudo_and_keepalive(self, monkeypatch):
+        monkeypatch.setattr("os.geteuid", lambda: 0)
+        monkeypatch.setenv("PATH", "")
+        args = argparse.Namespace(verbose=False, dry_run=False, no_animation=True)
+        with (
+            patch("sysupdate.app.SysUpdateCLI") as cli,
+            patch("sysupdate.__main__._sudo_keepalive") as keepalive,
+            patch("sysupdate.__main__.check_sudo", return_value=False) as check,
+        ):
+            cli.return_value.run.return_value = 42
+            assert cmd_update(args) == 42
+        check.assert_not_called()
+        keepalive.assert_not_called()
+        cli.return_value.run.assert_called_once_with()
+
     @patch("sysupdate.__main__.check_sudo", return_value=True)
     @patch("sysupdate.app.SysUpdateCLI")
-    def test_creates_cli_with_default_options(self, mock_cli_cls, mock_sudo):
+    def test_creates_cli_with_default_options(
+        self, mock_cli_cls, mock_sudo, monkeypatch
+    ):
         """cmd_update creates SysUpdateCLI with verbose=False, dry_run=False."""
+        monkeypatch.setattr("os.geteuid", lambda: 1000)
         mock_instance = MagicMock()
         mock_instance.run.return_value = 0
         mock_cli_cls.return_value = mock_instance
 
         args = argparse.Namespace(verbose=False, dry_run=False, no_animation=False)
-        result = cmd_update(args)
+        with patch("sysupdate.__main__._sudo_keepalive") as keepalive:
+            result = cmd_update(args)
+        mock_sudo.assert_called_once_with()
+        keepalive.assert_called_once_with()
 
         mock_cli_cls.assert_called_once_with(
             verbose=False, dry_run=False, no_animation=False
@@ -103,8 +124,9 @@ class TestCmdUpdate:
         mock_sudo.assert_not_called()
 
     @patch("sysupdate.__main__.check_sudo", return_value=False)
-    def test_returns_1_when_sudo_fails(self, mock_sudo):
+    def test_returns_1_when_sudo_fails(self, mock_sudo, monkeypatch):
         """cmd_update returns 1 when sudo access cannot be obtained."""
+        monkeypatch.setattr("os.geteuid", lambda: 1000)
         args = argparse.Namespace(verbose=False, dry_run=False, no_animation=False)
         result = cmd_update(args)
 

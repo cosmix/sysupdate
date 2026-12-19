@@ -370,8 +370,9 @@ class TestPacmanUpgrade:
         assert UpdatePhase.INSTALLING in phases
         assert UpdatePhase.COMPLETE in phases
 
-    async def test_extra_args_appended_to_syu(self):
+    async def test_extra_args_appended_to_syu(self, monkeypatch):
         """Injected extra args follow the fixed -Syu arguments."""
+        monkeypatch.setattr("os.geteuid", lambda: 1000)
         updater = PacmanUpdater(("--overwrite", "/usr/share/omarchy/*"))
         mock_check_proc = _make_communicate_process(b"linux 1-1 -> 2-1\n", returncode=0)
         mock_syu_proc = _make_mock_process(
@@ -389,8 +390,10 @@ class TestPacmanUpgrade:
         assert argv[:3] == ("sudo", "pacman", "-Syu")
         assert argv[-2:] == ("--overwrite", "/usr/share/omarchy/*")
 
-    async def test_env_passed_through_sudo_env(self):
-        """Injected env vars survive sudo by going through ``env``."""
+    @pytest.mark.parametrize(("euid", "prefix"), [(0, ()), (1000, ("sudo",))])
+    async def test_env_passed_through_env(self, euid, prefix, monkeypatch):
+        """Injected env vars reach pacman with or without sudo."""
+        monkeypatch.setattr("os.geteuid", lambda: euid)
         updater = PacmanUpdater((), ("OMARCHY_ALLOW_DIRECT_PACMAN=1",))
         mock_check_proc = _make_communicate_process(b"linux 1-1 -> 2-1\n", returncode=0)
         mock_syu_proc = _make_mock_process(
@@ -405,8 +408,8 @@ class TestPacmanUpgrade:
         ):
             await updater._do_upgrade(lambda _: None)
         argv = mock_exec.call_args_list[1].args
-        assert argv[:5] == (
-            "sudo",
+        assert argv[: len(prefix) + 4] == (
+            *prefix,
             "env",
             "OMARCHY_ALLOW_DIRECT_PACMAN=1",
             "pacman",

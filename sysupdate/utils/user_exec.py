@@ -1,9 +1,19 @@
-"""Run user-level tools as the invoking user when sysupdate runs under sudo."""
+"""Select privileges for system commands and per-user tools."""
 
 import os
 import pwd
 from pathlib import Path
 from typing import Any
+
+
+def is_root() -> bool:
+    """Return whether sysupdate itself has effective UID zero."""
+    return os.geteuid() == 0
+
+
+def sudo_prefix() -> tuple[str, ...]:
+    """Return the elevation prefix for a command that needs root privileges."""
+    return () if is_root() else ("sudo",)
 
 
 def user_exec_context() -> tuple[dict[str, Any], str | None]:
@@ -14,7 +24,7 @@ def user_exec_context() -> tuple[dict[str, Any], str | None]:
     Otherwise they run as the current user with the inherited env.
     """
     sudo_user = os.environ.get("SUDO_USER")
-    if os.geteuid() != 0 or not sudo_user or sudo_user == "root":
+    if not is_root() or not sudo_user or sudo_user == "root":
         return {}, os.environ.get("PATH")
     try:
         pw = pwd.getpwnam(sudo_user)
@@ -42,7 +52,7 @@ def user_exec_context() -> tuple[dict[str, Any], str | None]:
 
 def runs_as_root(exec_kwargs: dict[str, Any]) -> bool:
     """Return True when commands run with these kwargs would execute as root."""
-    return "user" not in exec_kwargs and os.geteuid() == 0
+    return "user" not in exec_kwargs and is_root()
 
 
 def user_home(exec_kwargs: dict[str, Any]) -> str:
