@@ -173,3 +173,7 @@ app.py orchestrates updaters via asyncio.gather():
 ## Updater run order
 
 Pacman -> Omarchy migrations -> AUR run in sequence; everything else is concurrent. User-level tools run as SUDO_USER. See [architecture/updater-ordering](architecture/updater-ordering.md).
+
+## Distro detection
+
+sysupdate never reads /etc/os-release: each updater's check_available() looks for its own binary (pacman/checkupdates, apt, dnf, yay/paru, omarchy-migrate, ...). Arch derivatives such as CachyOS, Manjaro and EndeavourOS need no distro-specific code. CachyOS's patched pacman, its cachyos-* repos (v3/v4/znver4), rebuilt pkgrels (e.g. 1:25.0.1-1.1) and paru (its default AUR helper) go through PacmanUpdater and AurUpdater unchanged (tests/test_pacman_cachyos.py). Only Omarchy gets special handling (sysupdate/utils/omarchy.py). Add distro detection only when a distro needs different commands, as Omarchy does. Verified end to end on 2026-12-19 across four Docker containers (with --cap-add SYS_ADMIN): stale CachyOS 2026-10-04 fully upgraded (74 packages including openssl 3→4, CachyOS hooks ran), current CachyOS baseline and cachyos-v3 (pacman + paru AUR upgrade), and archlinux:latest.

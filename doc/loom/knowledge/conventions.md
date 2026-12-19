@@ -192,3 +192,7 @@ Header Gradient: cyan → dodger_blue2 → blue → purple → magenta
 - Description total width: DESC_WIDTH (24 chars)
 - Package name display: max_pkg_len per updater config
 - Markup pattern: r'\[(green|red|dim|/)\]' for stripping Rich tags
+
+## Real Output Fixtures
+
+Parser fixtures must be real captured output, not invented formats. Pacman fixtures use the non-TTY form (`upgrading foo...`, no `(x/y)`), as in `tests/test_pacman_cachyos.py`, which was captured from CachyOS containers. The counter form stays covered by `tests/test_updaters_upgrade.py`. Capture new fixtures from a container run's `*_pacman.log`.

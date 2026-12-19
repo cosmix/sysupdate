@@ -218,3 +218,7 @@ Used to populate old_version in Package objects
 - `__enter__`/`__exit__`/`__del__` protocol on `UpdateLogger`
 - `__del__` emits `ResourceWarning` if not properly closed
 - File opened with `O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW` (0o640 perms)
+
+## Pacman Output Parsing
+
+When pacman's stdout is not a TTY (always, under sysupdate), pacman disables its progress bar and prints `upgrading foo...` with no `(x/y)` counter prefix. `_UpgradeProgress` in `sysupdate/updaters/pacman.py` matches both `_INSTALL_LINE` (counter form, used on TTYs) and `_PLAIN_INSTALL_LINE` (plain form with trailing `...`), counting plain lines itself and clamping the total to `max(len(self._pending), self._seen)` so new dependencies never push progress past 100%. Unit-test fixtures must use real captured non-TTY output; counter-only fixtures hid a bug where every Arch-family system reported 0 Pacman packages.

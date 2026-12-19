@@ -56,3 +56,9 @@ run_update scaffolding, buffer reading, version fetching.
 ## PyApp binary CPU level
 
 The x86_64 release binary pins PyApp's baseline (v1) Python build; PyApp's default v3 build exits silently on CPUs without AVX2. See [concerns/pyapp-cpu-variant](concerns/pyapp-cpu-variant.md).
+
+## Host- and sandbox-sensitive tests
+
+- `tests/test_updaters.py::TestSnapUpdater::test_check_available_false` fails on hosts where snap is installed, because it doesn't patch `command_on_path`.
+- Tests that call `run_update` write logs via `UpdateLogger` to `~/.local/state/sysupdate/logs`. In a read-only sandbox about 17 tests fail unless you run with `XDG_STATE_HOME=/tmp/sysupdate-state`.
+- The PyApp binary needs a writable `XDG_DATA_HOME` and network access on first run.

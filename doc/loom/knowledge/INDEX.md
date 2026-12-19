@@ -8,13 +8,13 @@
 
 | File | Description | Lines |
 | --- | --- | --- |
-| [architecture.md](architecture.md) | High-level component relationships, data flow, module dependencies | 175 |
+| [architecture.md](architecture.md) | High-level component relationships, data flow, module dependencies | 179 |
 | [entry-points.md](entry-points.md) | Key files agents should read first | 82 |
-| [patterns.md](patterns.md) | Architectural patterns discovered in the codebase | 220 |
-| [conventions.md](conventions.md) | Coding conventions discovered in the codebase | 194 |
+| [patterns.md](patterns.md) | Architectural patterns discovered in the codebase | 224 |
+| [conventions.md](conventions.md) | Coding conventions discovered in the codebase | 198 |
 | [mistakes.md](mistakes.md) | Mistakes made and lessons learned - what to avoid | 39 |
 | [stack.md](stack.md) | Dependencies, frameworks, and tooling used in the project | 10 |
-| [concerns.md](concerns.md) | Technical debt, warnings, and issues to address | 58 |
+| [concerns.md](concerns.md) | Technical debt, warnings, and issues to address | 64 |
 
 ## Tier 2 — Topics
 
@@ -28,7 +28,9 @@
 
 | Topic | Blurb | Lines |
 | --- | --- | --- |
+| [fake-pacman-fixtures](mistakes/fake-pacman-fixtures.md) | Real piped pacman omits (x/y) prefix; invented fixtures hid empty summaries | 7 |
 | [release-tag-before-main](mistakes/release-tag-before-main.md) | Push main before tagging a release | 10 |
+| [sandbox-docker-socket](mistakes/sandbox-docker-socket.md) | Run docker with BypassSandbox; seed with -Syu and pass --cap-add SYS_ADMIN | 7 |
 | [subagent-format-scope](mistakes/subagent-format-scope.md) | Glob ruff format touches pre-existing unformatted files | 10 |
 | [subagent-git-ops](mistakes/subagent-git-ops.md) | Use git show HEAD:path, never stash, to inspect HEAD | 10 |
 
