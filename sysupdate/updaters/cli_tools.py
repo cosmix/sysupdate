@@ -1,10 +1,11 @@
-"""Updaters for self-updating command line tools (Claude Code, Codex CLI)."""
+"""Updaters for self-updating command line tools (Claude Code, Codex, Antigravity)."""
 
 import asyncio
 import re
 import shutil
+from pathlib import Path
 
-from sysupdate.utils.user_exec import user_exec_context
+from sysupdate.utils.user_exec import user_exec_context, user_home
 
 from .base import (
     BaseUpdater,
@@ -23,6 +24,50 @@ _PACKAGE_MANAGED_MARKERS = (
     "managed by a package manager",
     "could not detect the codex installation method",
 )
+
+# Commands that exit 0 when a system package manager owns the given file path.
+_OWNERSHIP_QUERIES = (
+    ("pacman", "-Qo"),
+    ("dpkg-query", "-S"),
+    ("rpm", "-qf"),
+)
+
+
+def _system_candidates(executable: str, home: str) -> list[str]:
+    """Return unique resolved and raw paths outside ``home``."""
+    path = Path(executable)
+    if not path.is_absolute():
+        return []
+    try:
+        resolved = path.resolve()
+    except OSError:
+        resolved = path
+    candidates: list[str] = []
+    for candidate in (resolved, path):
+        if candidate.is_relative_to(home):
+            continue
+        text = str(candidate)
+        if text not in candidates:
+            candidates.append(text)
+    return candidates
+
+
+async def _owns_path(binary: str, flag: str, target: str) -> bool:
+    """Return True when ``binary flag target`` exits with status zero."""
+    proc = await asyncio.create_subprocess_exec(
+        binary,
+        flag,
+        target,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    try:
+        await proc.wait()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+    return proc.returncode == 0
 
 
 class CliToolUpdater(BaseUpdater):
@@ -78,17 +123,29 @@ class CliToolUpdater(BaseUpdater):
         match = _VERSION_PATTERN.search(stdout.decode(errors="replace"))
         return match.group(0) if match else ""
 
-    async def _do_upgrade(
+    async def _is_package_managed(self) -> bool:
+        """Return True when a system package manager owns the resolved binary."""
+        candidates = _system_candidates(self._executable, user_home(self._exec_kwargs))
+        if not candidates:
+            return False
+        for manager, flag in _OWNERSHIP_QUERIES:
+            binary = shutil.which(manager, path=self._search_path)
+            if binary is None:
+                continue
+            for target in candidates:
+                if await _owns_path(binary, flag, target):
+                    return True
+        return False
+
+    async def _run_tool_update(
         self,
         report: ProgressCallback,
-    ) -> tuple[list[Package], bool, str]:
-        """Run ``<command> update`` and report the version change, if any.
+    ) -> tuple[bool, bool, str]:
+        """Run ``<command> update`` and inspect its output.
 
         Returns:
-            Tuple of (packages, success, error message).
+            Tuple of (ok, package_managed, error message).
         """
-        before = await self._get_version()
-
         self._process = await asyncio.create_subprocess_exec(
             self._executable,
             "update",
@@ -99,7 +156,7 @@ class CliToolUpdater(BaseUpdater):
         )
         stdout = self._process.stdout
         if not stdout:
-            return [], False, "Failed to create subprocess stdout pipe"
+            return False, False, "Failed to create subprocess stdout pipe"
 
         report(
             UpdateProgress(
@@ -120,9 +177,27 @@ class CliToolUpdater(BaseUpdater):
         await self._process.wait()
 
         if package_managed:
-            return [], True, ""
+            return True, True, ""
         if self._process.returncode != 0:
-            return [], False, last_line or f"{self._command} update failed"
+            return False, False, last_line or f"{self._command} update failed"
+        return True, False, ""
+
+    async def _do_upgrade(
+        self,
+        report: ProgressCallback,
+    ) -> tuple[list[Package], bool, str]:
+        """Run ``<command> update`` and report the version change, if any.
+
+        Returns:
+            Tuple of (packages, success, error message).
+        """
+        if await self._is_package_managed():
+            return [], True, ""
+
+        before = await self._get_version()
+        ok, package_managed, error = await self._run_tool_update(report)
+        if not ok or package_managed:
+            return [], ok, error
 
         after = await self._get_version()
         if after and after != before:

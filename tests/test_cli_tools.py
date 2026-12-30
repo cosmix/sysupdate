@@ -1,5 +1,6 @@
 """Tests for the CLI tool updaters (Claude Code, Codex CLI)."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -19,6 +20,14 @@ def _update_proc(chunks: list[bytes], returncode: int = 0) -> AsyncMock:
     proc.returncode = returncode
     proc.stdout = AsyncMock()
     proc.stdout.read = AsyncMock(side_effect=chunks)
+    proc.wait = AsyncMock()
+    proc.kill = MagicMock()
+    return proc
+
+
+def _owner_proc(returncode: int) -> AsyncMock:
+    proc = AsyncMock()
+    proc.returncode = returncode
     proc.wait = AsyncMock()
     proc.kill = MagicMock()
     return proc
@@ -176,3 +185,106 @@ class TestCliToolUpdater:
             _, success, error = await updater._do_upgrade(lambda _: None)
         assert success is False
         assert error == "claude update failed"
+
+    @pytest.mark.asyncio
+    async def test_pacman_owned_agy_skips_self_update(self):
+        with (
+            patch("os.geteuid", return_value=0),
+            patch.dict("os.environ", {"SUDO_USER": "alice", "PATH": "/usr/bin"}),
+            patch("pwd.getpwnam", return_value=_PW),
+            patch("os.getgrouplist", return_value=[1001, 27]),
+        ):
+            updater = CliToolUpdater("agy", "Antigravity CLI")
+        paths = {"agy": "/usr/bin/agy", "pacman": "/usr/bin/pacman"}
+        with (
+            patch("shutil.which", side_effect=lambda cmd, **_kw: paths.get(cmd)),
+            patch(
+                "asyncio.create_subprocess_exec", side_effect=[_owner_proc(0)]
+            ) as mock_exec,
+        ):
+            assert await updater.check_available() is True
+            result = await updater._do_upgrade(lambda _: None)
+        assert result == ([], True, "")
+        assert mock_exec.call_count == 1
+        assert mock_exec.call_args.args == ("/usr/bin/pacman", "-Qo", "/usr/bin/agy")
+
+    @pytest.mark.asyncio
+    async def test_pacman_owned_agy_as_direct_root_skips_self_update(self):
+        with (
+            patch("os.geteuid", return_value=0),
+            patch.dict("os.environ", {"PATH": "/usr/bin"}, clear=True),
+        ):
+            updater = CliToolUpdater("agy", "Antigravity CLI")
+        paths = {"agy": "/usr/bin/agy", "pacman": "/usr/bin/pacman"}
+        with (
+            patch("pathlib.Path.home", return_value=Path("/root")),
+            patch("shutil.which", side_effect=lambda cmd, **_kw: paths.get(cmd)),
+            patch(
+                "asyncio.create_subprocess_exec", side_effect=[_owner_proc(0)]
+            ) as mock_exec,
+        ):
+            assert await updater.check_available() is True
+            result = await updater._do_upgrade(lambda _: None)
+        assert result == ([], True, "")
+        assert mock_exec.call_count == 1
+        assert mock_exec.call_args.args == ("/usr/bin/pacman", "-Qo", "/usr/bin/agy")
+
+    @pytest.mark.asyncio
+    async def test_unowned_system_path_runs_self_update(self):
+        with patch("os.geteuid", return_value=1000):
+            updater = CliToolUpdater("agy", "Antigravity CLI")
+        paths = {"agy": "/usr/local/bin/agy", "pacman": "/usr/bin/pacman"}
+        procs = [
+            _owner_proc(1),
+            _version_proc("1.6.5\n"),
+            _update_proc([b"Updated\n", b""]),
+            _version_proc("1.6.6\n"),
+        ]
+        with (
+            patch("shutil.which", side_effect=lambda cmd, **_kw: paths.get(cmd)),
+            patch("asyncio.create_subprocess_exec", side_effect=procs) as mock_exec,
+        ):
+            assert await updater.check_available() is True
+            packages, success, error = await updater._do_upgrade(lambda _: None)
+        assert success is True
+        assert error == ""
+        assert [(p.name, p.old_version, p.new_version) for p in packages] == [
+            ("agy", "1.6.5", "1.6.6")
+        ]
+        assert mock_exec.call_args_list[0].args == (
+            "/usr/bin/pacman",
+            "-Qo",
+            "/usr/local/bin/agy",
+        )
+
+    @pytest.mark.asyncio
+    async def test_user_symlink_to_system_package_skips_self_update(self, tmp_path):
+        home = tmp_path / "home" / "alice"
+        user_bin = home / ".local" / "bin"
+        sys_bin = tmp_path / "usr" / "bin"
+        user_bin.mkdir(parents=True)
+        sys_bin.mkdir(parents=True)
+        sys_agy = sys_bin / "agy"
+        sys_agy.write_text("", encoding="utf-8")
+        user_agy = user_bin / "agy"
+        user_agy.symlink_to(sys_agy)
+        pw = SimpleNamespace(**{**_PW.__dict__, "pw_dir": str(home)})
+        with (
+            patch("os.geteuid", return_value=0),
+            patch.dict("os.environ", {"SUDO_USER": "alice", "PATH": "/usr/bin"}),
+            patch("pwd.getpwnam", return_value=pw),
+            patch("os.getgrouplist", return_value=[1001, 27]),
+        ):
+            updater = CliToolUpdater("agy", "Antigravity CLI")
+        paths = {"agy": str(user_agy), "pacman": "/usr/bin/pacman"}
+        with (
+            patch("shutil.which", side_effect=lambda cmd, **_kw: paths.get(cmd)),
+            patch(
+                "asyncio.create_subprocess_exec", side_effect=[_owner_proc(0)]
+            ) as mock_exec,
+        ):
+            assert await updater.check_available() is True
+            result = await updater._do_upgrade(lambda _: None)
+        assert result == ([], True, "")
+        assert mock_exec.call_count == 1
+        assert mock_exec.call_args.args == ("/usr/bin/pacman", "-Qo", str(sys_agy))
