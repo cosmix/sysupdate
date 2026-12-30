@@ -3,9 +3,9 @@
 import asyncio
 import re
 import shutil
-from pathlib import Path
+from typing import Any
 
-from sysupdate.utils.user_exec import user_exec_context, user_home
+from sysupdate.utils.user_exec import user_exec_context
 
 from .base import (
     BaseUpdater,
@@ -14,6 +14,12 @@ from .base import (
     UpdatePhase,
     UpdateProgress,
     read_process_lines,
+)
+from .tool_install import (
+    InstallKind,
+    classify_install,
+    root_update_command,
+    with_local_bin,
 )
 
 _VERSION_PATTERN = re.compile(r"\d+(?:\.\d+)+\S*")
@@ -25,49 +31,11 @@ _PACKAGE_MANAGED_MARKERS = (
     "could not detect the codex installation method",
 )
 
-# Commands that exit 0 when a system package manager owns the given file path.
-_OWNERSHIP_QUERIES = (
-    ("pacman", "-Qo"),
-    ("dpkg-query", "-S"),
-    ("rpm", "-qf"),
-)
-
-
-def _system_candidates(executable: str, home: str) -> list[str]:
-    """Return unique resolved and raw paths outside ``home``."""
-    path = Path(executable)
-    if not path.is_absolute():
-        return []
-    try:
-        resolved = path.resolve()
-    except OSError:
-        resolved = path
-    candidates: list[str] = []
-    for candidate in (resolved, path):
-        if candidate.is_relative_to(home):
-            continue
-        text = str(candidate)
-        if text not in candidates:
-            candidates.append(text)
-    return candidates
-
-
-async def _owns_path(binary: str, flag: str, target: str) -> bool:
-    """Return True when ``binary flag target`` exits with status zero."""
-    proc = await asyncio.create_subprocess_exec(
-        binary,
-        flag,
-        target,
-        stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
-    try:
-        await proc.wait()
-    finally:
-        if proc.returncode is None:
-            proc.kill()
-    return proc.returncode == 0
+# npm 12 skips install scripts by default. Claude Code's fetches its binary, so
+# without this a root update of an npm install leaves the tool unable to run.
+_ROOT_UPDATE_ENV = {
+    "claude": ("npm_config_allow_scripts=@anthropic-ai/claude-code",),
+}
 
 
 class CliToolUpdater(BaseUpdater):
@@ -77,8 +45,15 @@ class CliToolUpdater(BaseUpdater):
         super().__init__()
         self._command = command
         self._display_name = display_name
-        self._exec_kwargs, self._search_path = user_exec_context()
+        exec_kwargs, search_path = user_exec_context()
+        env = exec_kwargs.get("env")
+        if env and env.get("PATH"):
+            path = with_local_bin(env["PATH"])
+            exec_kwargs = {**exec_kwargs, "env": {**env, "PATH": path}}
+        self._exec_kwargs: dict[str, Any] = exec_kwargs
+        self._search_path = with_local_bin(search_path)
         self._executable = command
+        self._kind = InstallKind.USER
 
     @property
     def name(self) -> str:
@@ -90,7 +65,7 @@ class CliToolUpdater(BaseUpdater):
         return self._command
 
     async def check_available(self) -> bool:
-        """Check if the tool is installed.
+        """Check if the tool is installed, and record who updates it.
 
         Returns:
             True when the tool is installed.
@@ -99,6 +74,11 @@ class CliToolUpdater(BaseUpdater):
         if resolved is None:
             return False
         self._executable = resolved
+        # Classify here, before any updater starts: a package manager midway
+        # through replacing the package could answer "not owned" for its files.
+        self._kind = await classify_install(
+            resolved, self._exec_kwargs, self._search_path
+        )
         return True
 
     async def check_updates(self) -> list[Package]:
@@ -123,19 +103,29 @@ class CliToolUpdater(BaseUpdater):
         match = _VERSION_PATTERN.search(stdout.decode(errors="replace"))
         return match.group(0) if match else ""
 
-    async def _is_package_managed(self) -> bool:
-        """Return True when a system package manager owns the resolved binary."""
-        candidates = _system_candidates(self._executable, user_home(self._exec_kwargs))
-        if not candidates:
-            return False
-        for manager, flag in _OWNERSHIP_QUERIES:
-            binary = shutil.which(manager, path=self._search_path)
-            if binary is None:
-                continue
-            for target in candidates:
-                if await _owns_path(binary, flag, target):
-                    return True
-        return False
+    async def _spawn_update(self) -> asyncio.subprocess.Process:
+        """Start ``<command> update`` with the privileges the install needs.
+
+        Returns:
+            The running update process.
+        """
+        if self._kind is InstallKind.ROOT:
+            # Drop the user's kwargs: their environment (an nvm node) and their
+            # directory (a local .npmrc) must not influence a root process.
+            command = root_update_command(
+                self._executable, _ROOT_UPDATE_ENV.get(self._command, ())
+            )
+            options: dict[str, Any] = {"cwd": "/"}
+        else:
+            command = (self._executable, "update")
+            options = self._exec_kwargs
+        return await asyncio.create_subprocess_exec(
+            *command,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+            **options,
+        )
 
     async def _run_tool_update(
         self,
@@ -146,14 +136,7 @@ class CliToolUpdater(BaseUpdater):
         Returns:
             Tuple of (ok, package_managed, error message).
         """
-        self._process = await asyncio.create_subprocess_exec(
-            self._executable,
-            "update",
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            **self._exec_kwargs,
-        )
+        self._process = await self._spawn_update()
         stdout = self._process.stdout
         if not stdout:
             return False, False, "Failed to create subprocess stdout pipe"
@@ -191,7 +174,7 @@ class CliToolUpdater(BaseUpdater):
         Returns:
             Tuple of (packages, success, error message).
         """
-        if await self._is_package_managed():
+        if self._kind is InstallKind.PACKAGE:
             return [], True, ""
 
         before = await self._get_version()
@@ -200,6 +183,8 @@ class CliToolUpdater(BaseUpdater):
             return [], ok, error
 
         after = await self._get_version()
+        if before and not after:
+            return [], False, f"{self._command} no longer runs after its update"
         if after and after != before:
             return (
                 [Package(name=self._command, old_version=before, new_version=after)],

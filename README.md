@@ -20,7 +20,7 @@ A fast, beautiful CLI for managing system updates on Linux. Runs package manager
 | mise            | All distributions                         |
 | Omarchy         | Omarchy (migrations)                      |
 
-When installed, Claude Code, Codex CLI, and Antigravity CLI are updated with `claude update`, `codex update`, and `agy update`, respectively. Under `sudo` they run as the invoking user, so per-user installs in `~/.local/bin` are found and stay owned by that user. These tools are skipped during dry runs.
+When installed, Claude Code, Codex CLI, and Antigravity CLI are updated with `claude update`, `codex update`, and `agy update`, respectively. Installs owned by a package that APT, DNF or Pacman manages are left to that package manager. Root-owned installs that no package owns (for example from `sudo npm install -g`, or a binary in `/usr/local/bin`) are updated as root. npm 12 blocks install scripts by default, so that update allows the one belonging to Claude Code, which would not run without it. Everything else runs as the invoking user, also under `sudo`, so per-user installs in `~/.local/bin` are found and stay owned by that user. These tools are skipped during dry runs.
 
 AUR updates use `yay` (or `paru` when yay is missing) and run as the invoking user, since makepkg refuses to run as root; they are skipped when sysupdate runs as root without `sudo`. mise tools are upgraded with `mise upgrade`, also as the invoking user. On Omarchy, pending migrations are applied with `omarchy-migrate`, and Pacman runs with `--overwrite /usr/share/omarchy/*` as Omarchy's own updater does. CachyOS needs no special handling: its pacman, its optimized repositories, and paru (its default AUR helper) are used just as on Arch.
 
@@ -123,7 +123,7 @@ The demo shows a simulated APT and Flatpak run. On Fedora, the system package ma
 - At least one supported package manager (APT, DNF, or Pacman)
 - `flatpak` (optional)
 - `snap` (optional)
-- `claude` / `codex` / `agy` (optional, updated via their own `update` command)
+- `claude` / `codex` / `agy` (optional; updated by their own `update` command unless a system package owns them)
 - `aria2` (optional, for parallel APT downloads)
 
 ## Log Files

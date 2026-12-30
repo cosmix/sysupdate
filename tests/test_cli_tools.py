@@ -1,4 +1,4 @@
-"""Tests for the CLI tool updaters (Claude Code, Codex CLI)."""
+"""Tests for the CLI tool updaters (Claude Code, Codex, Antigravity)."""
 
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from sysupdate.updaters.cli_tools import CliToolUpdater
+from sysupdate.updaters.tool_install import SYSTEM_PATH, InstallKind
 
 
 def _version_proc(text: str) -> AsyncMock:
@@ -65,7 +66,13 @@ class TestCliToolUpdater:
 
     @pytest.mark.asyncio
     async def test_available(self, updater):
-        with patch("shutil.which", return_value="/usr/bin/claude") as which:
+        with (
+            patch("shutil.which", return_value="/usr/bin/claude") as which,
+            patch(
+                "sysupdate.updaters.cli_tools.classify_install",
+                return_value=InstallKind.USER,
+            ),
+        ):
             assert await updater.check_available() is True
         assert which.call_args.args == ("claude",)
         assert updater._executable == "/usr/bin/claude"
@@ -242,6 +249,10 @@ class TestCliToolUpdater:
         ]
         with (
             patch("shutil.which", side_effect=lambda cmd, **_kw: paths.get(cmd)),
+            patch(
+                "sysupdate.updaters.tool_install.is_root_controlled",
+                return_value=False,
+            ),
             patch("asyncio.create_subprocess_exec", side_effect=procs) as mock_exec,
         ):
             assert await updater.check_available() is True
@@ -288,3 +299,90 @@ class TestCliToolUpdater:
         assert result == ([], True, "")
         assert mock_exec.call_count == 1
         assert mock_exec.call_args.args == ("/usr/bin/pacman", "-Qo", str(sys_agy))
+
+
+def _upgrade_procs(update: AsyncMock) -> list[AsyncMock]:
+    return [_version_proc("1.0.0\n"), update, _version_proc("1.0.1\n")]
+
+
+class TestRootOwnedInstall:
+    @pytest.mark.asyncio
+    async def test_under_sudo_updates_as_root_and_reads_version_as_user(self):
+        updater = _root_updater()
+        updater._executable = "/usr/local/bin/claude"
+        updater._kind = InstallKind.ROOT
+        procs = _upgrade_procs(_update_proc([b""]))
+        with (
+            patch("os.geteuid", return_value=0),
+            patch("asyncio.create_subprocess_exec", side_effect=procs) as mock_exec,
+        ):
+            packages, success, _ = await updater._do_upgrade(lambda _: None)
+        assert success is True
+        assert [p.new_version for p in packages] == ["1.0.1"]
+        before, update, after = mock_exec.call_args_list
+        assert update.args == (
+            "env",
+            "HOME=/root",
+            f"PATH={SYSTEM_PATH}",
+            "npm_config_allow_scripts=@anthropic-ai/claude-code",
+            "/usr/local/bin/claude",
+            "update",
+        )
+        assert update.kwargs["cwd"] == "/"
+        for key in ("user", "group", "extra_groups", "env"):
+            assert key not in update.kwargs
+        for call in (before, after):
+            assert call.args == ("/usr/local/bin/claude", "--version")
+            assert call.kwargs["user"] == 1000
+            assert call.kwargs["env"]["HOME"] == "/home/alice"
+
+    @pytest.mark.asyncio
+    async def test_as_normal_user_updates_through_sudo(self, updater):
+        updater._kind = InstallKind.ROOT
+        procs = _upgrade_procs(_update_proc([b""]))
+        with (
+            patch("os.geteuid", return_value=1000),
+            patch("asyncio.create_subprocess_exec", side_effect=procs) as mock_exec,
+        ):
+            await updater._do_upgrade(lambda _: None)
+        assert mock_exec.call_args_list[1].args[:3] == ("sudo", "env", "HOME=/root")
+
+    @pytest.mark.asyncio
+    async def test_failed_root_update_reports_last_line(self, updater):
+        updater._kind = InstallKind.ROOT
+        procs = _upgrade_procs(
+            _update_proc([b"starting\n", b"disk full\n", b""], returncode=1)
+        )
+        with patch("asyncio.create_subprocess_exec", side_effect=procs):
+            result = await updater._do_upgrade(lambda _: None)
+        assert result == ([], False, "disk full")
+
+    @pytest.mark.asyncio
+    async def test_only_claude_gets_its_install_script_allowed(self):
+        with patch("os.geteuid", return_value=1000):
+            updater = CliToolUpdater("codex", "Codex CLI")
+        updater._kind = InstallKind.ROOT
+        procs = _upgrade_procs(_update_proc([b""]))
+        with patch("asyncio.create_subprocess_exec", side_effect=procs) as mock_exec:
+            await updater._do_upgrade(lambda _: None)
+        assert not any("allow_scripts" in a for a in mock_exec.call_args_list[1].args)
+
+    @pytest.mark.asyncio
+    async def test_tool_broken_by_its_update_is_a_failure(self, updater):
+        procs = [_version_proc("1.0.0\n"), _update_proc([b""]), _version_proc("")]
+        with patch("asyncio.create_subprocess_exec", side_effect=procs):
+            result = await updater._do_upgrade(lambda _: None)
+        assert result == ([], False, "claude no longer runs after its update")
+
+    @pytest.mark.asyncio
+    async def test_package_owned_spawns_nothing(self, updater):
+        updater._kind = InstallKind.PACKAGE
+        with patch("asyncio.create_subprocess_exec") as mock_exec:
+            result = await updater._do_upgrade(lambda _: None)
+        assert result == ([], True, "")
+        mock_exec.assert_not_called()
+
+    def test_sudo_user_env_path_gains_local_bin(self):
+        updater = _root_updater()
+        assert updater._exec_kwargs["env"]["PATH"].endswith(":/usr/local/bin")
+        assert updater._search_path.endswith(":/usr/local/bin")

@@ -22,7 +22,7 @@
 
 | Topic | Blurb | Lines |
 | --- | --- | --- |
-| [updater-ordering](architecture/updater-ordering.md) | Updater run order (OrderGate), user-level updaters, Omarchy handling | 13 |
+| [updater-ordering](architecture/updater-ordering.md) | Updater run order (OrderGate), user-level updaters, Omarchy handling | 17 |
 
 ### mistakes
 
