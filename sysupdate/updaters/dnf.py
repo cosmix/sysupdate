@@ -4,6 +4,7 @@ import asyncio
 import re
 
 from sysupdate.utils import command_on_path
+from sysupdate.utils.user_exec import sudo_prefix
 
 from .base import (
     BaseUpdater,
@@ -365,6 +366,7 @@ class DnfUpdater(BaseUpdater):
             Tuple of (packages, success, error message).
         """
         self._process = await asyncio.create_subprocess_exec(
+            *sudo_prefix(),
             self._dnf_command,
             "upgrade",
             "-y",

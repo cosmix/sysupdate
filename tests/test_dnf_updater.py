@@ -223,6 +223,20 @@ class TestDnfUpdater:
             # Should reach COMPLETE phase
             assert any(p.phase == UpdatePhase.COMPLETE for p in progress_updates)
 
+    @pytest.mark.parametrize(("euid", "prefix"), [(0, ()), (1000, ("sudo",))])
+    async def test_upgrade_uses_sudo_only_when_not_root(self, updater, euid, prefix):
+        """Test that the upgrade is elevated for normal users."""
+        proc = AsyncMock()
+        proc.returncode = 0
+        proc.stdout.read = AsyncMock(return_value=b"")
+        proc.kill = MagicMock()
+        with (
+            patch("os.geteuid", return_value=euid),
+            patch("asyncio.create_subprocess_exec", return_value=proc) as mock_exec,
+        ):
+            await updater._stream_upgrade([], {}, lambda _: None)
+        assert mock_exec.call_args.args == (*prefix, "dnf", "upgrade", "-y")
+
     async def test_name_attribute(self, updater):
         """Test that the updater has the correct name."""
         assert updater.name == "DNF Packages"
